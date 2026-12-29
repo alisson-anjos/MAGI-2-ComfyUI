@@ -3053,11 +3053,11 @@ class StreamingMagi2Wrapper:
         tasks: list[tuple[int, int, int]] = []
         for h in active_heads:
             base = h * E
-            if is_vram_pack:
-                for lo in range(0, E, epb):
-                    tasks.append((h, base + lo, base + min(lo + epb, E)))
-            else:
-                tasks.append((h, base, base + E))
+            # Keep 1 full-head task even for VRAM-cached packs: the inner
+            # `for lo in range(0, n_exp, epb)` loop already chunks expert unpacking
+            # by `epb`, whereas splitting tasks forces `is_full_head=False` and
+            # round-trips unpinned float32 accumulators over PCIe on every chunk.
+            tasks.append((h, base, base + E))
 
         def _fetch_task_cpu(t_idx: int, slot: int) -> dict[str, Tensor]:
             self._wait_slot(slot)
