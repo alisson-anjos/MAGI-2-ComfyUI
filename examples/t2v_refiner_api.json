@@ -143,7 +143,7 @@
         "2",
         0
       ],
-      "refiner": "magi2_refiner",
+      "refiner": "magi2_refiner/magi2_refiner_int8_convrot.safetensors",
       "one_step_lora": "refiner_w1t7_1step_r128/adapters.pt",
       "size": "Trained size (about 2.1x)",
       "seed": 0,

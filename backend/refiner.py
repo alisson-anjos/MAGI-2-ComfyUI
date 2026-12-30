@@ -211,14 +211,21 @@ def _files(path: str):
     from pathlib import Path
 
     p = Path(path)
-    found = sorted(p.glob("*.safetensors")) if p.is_dir() else [p]
+    index = p / "model.safetensors.index.json"
+    if p.is_dir() and index.exists():   # only the shards, when a single file lies next to them
+        import json
+        found = [p / name for name in sorted(set(json.loads(index.read_text())["weight_map"].values()))]
+    else:
+        found = sorted(p.glob("*.safetensors")) if p.is_dir() else [p]
     if not found:
         raise FileNotFoundError(f"No .safetensors file of the MAGI-2 refiner in {p}")
     return found
 
 
 def load(path: str, adapter: str = "", device="cuda"):
-    """All weights in page-locked RAM (13.5 GB), with the one-step LoRA already added."""
+    """Keep INT8 projections packed in host memory until their layer runs."""
+    import json
+    from . import refiner_quant as quant
     from safetensors import safe_open
 
     low = {}
@@ -229,19 +236,46 @@ def load(path: str, adapter: str = "", device="cuda"):
         else:
             low = torch.load(str(adapter), map_location="cpu", weights_only=True, mmap=True)
     layers, ends, used = [{} for _ in range(LAYERS)], {}, 0
+    def host(t):
+        return t.pin_memory() if str(device).startswith("cuda") else t.clone()
+
     for file in _files(path):
         with safe_open(str(file), "pt") as f:
+            meta = f.metadata() or {}
+            fmt = meta.get("magi2_refiner")
+            if fmt and fmt != quant.FORMAT:
+                raise ValueError(f"Unknown refiner format: {fmt}")
+            widths = json.loads(meta["original_widths"]) if fmt else {}
+            keys = set(f.keys())
+            if fmt and (not widths or any(k not in keys or k + quant.SCALE not in keys for k in widths)):
+                raise ValueError("Incomplete INT8 ConvRot refiner")
             for name in f.keys():
+                if name.endswith(quant.SCALE):
+                    if name.removesuffix(quant.SCALE) not in widths:
+                        raise ValueError(f"Unexpected ConvRot scale: {name}")
+                    continue
                 x = f.get_tensor(name)
                 a = low.get(name.removesuffix(".weight") + ".lora_A.student_low")
+                factors = None
                 if a is not None:
                     b = low[name.removesuffix(".weight") + ".lora_B.student_low"]
+                    factors = (a, b)
+                    used += 1
+                if name in widths:
+                    if not name.startswith("block.layers."):
+                        raise ValueError(f"Unexpected quantized tensor: {name}")
+                    x = quant.PackedWeight(host(x), host(f.get_tensor(name + quant.SCALE)), widths[name], factors)
+                elif x.dtype == torch.int8:
+                    raise ValueError(f"Missing ConvRot metadata for {name}")
+                elif factors is not None:
                     y = x.to(device).float()
                     y += (b.to(device).float() @ a.to(device).float()).reshape(y.shape)
-                    x, used = y.to(x.dtype).cpu(), used + 1
+                    x = y.to(x.dtype).cpu()
                 if name.startswith("block.layers."):
                     i, rest = name[len("block.layers."):].split(".", 1)
-                    layers[int(i)][rest] = x.pin_memory() if str(device).startswith("cuda") else x.clone()
+                    if rest in layers[int(i)]:
+                        raise ValueError("Multiple refiner checkpoints in one folder. Select a single file.")
+                    layers[int(i)][rest] = x if name in widths else host(x)
                 else:
                     ends[name] = x.to(device)
     if low and used != len(low) // 2:
@@ -281,6 +315,12 @@ def _found() -> dict:
             if p.is_dir() and not any(p.glob("*.safetensors")):
                 for q in p.glob("*.pt"):
                     found.setdefault(q.relative_to(root).as_posix(), q)
+            elif p.is_dir() and any(p.glob("*refiner*.safetensors")):
+                # A download folder may hold both single files, and the original shards next to them.
+                for q in sorted(p.glob("*refiner*.safetensors")):
+                    found.setdefault(q.relative_to(root).as_posix(), q)
+                if (p / "model.safetensors.index.json").exists():
+                    found.setdefault(p.relative_to(root).as_posix(), p)
             elif p.is_dir() or p.suffix in (".safetensors", ".pt"):
                 found.setdefault(p.relative_to(root).as_posix(), p)
     return found
@@ -299,7 +339,8 @@ def where(name: str) -> str:
     p = _found().get(name)
     if p is None:
         raise FileNotFoundError(
-            f"{name} was not found. Download all three shards and the index from https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2_refiner into "
-            f"models/diffusion_models/{DEFAULT_MODEL}. Its one-step LoRA is {DEFAULT_ADAPTER} of "
-            "huggingface.co/gc558/MAGI-2-preview-F1-Distill-RL-LoRAs, to put in models/loras.")
+            f"{name} was not found. Download magi2_refiner_int8_convrot.safetensors (7 GB) or magi2_refiner_bf16.safetensors "
+            "(13.5 GB) from https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2_refiner into "
+            f"models/diffusion_models/{DEFAULT_MODEL}. Its one-step LoRA is loras/{DEFAULT_ADAPTER} in the same repository, "
+            "to put in models/loras.")
     return str(p)
