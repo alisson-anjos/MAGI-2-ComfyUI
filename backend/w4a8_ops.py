@@ -12,6 +12,7 @@ import torch
 from torch import Tensor
 
 from . import expert_kernels, int8_experts, kept_ram, stream_kernels
+from .rocm_guard import expert_spans, hide_fp8_from_triton, note_rocblas_gemm, on_rocm, skip_triton_bf16_gemm
 from .attention import _tell_once, last_layer, without_flash
 
 from .card_memory import tidy
@@ -523,6 +524,8 @@ _SM89_CACHE: dict[int, bool] = {}
 
 def _triton_safe_sr(sr: Tensor) -> Tensor:
     """Upcast FP8 E4M3 group scales to FP32 on GPUs older than SM 8.9 (Ampere lacks fp8e4nv in Triton)."""
+    if hide_fp8_from_triton(sr):
+        return sr.to(torch.float32).contiguous()
     if sr.dtype == torch.float8_e4m3fn and sr.is_cuda:
         idx = sr.device.index if sr.device.index is not None else 0
         has_fp8 = _SM89_CACHE.get(idx)
@@ -870,12 +873,27 @@ _ALL_QUANT_SUFFIXES = (
 )
 
 
+def _grouped_mm_rocblas(x: Tensor, w: Tensor, tile_table: Tensor) -> Tensor:
+    """``x @ w[expert].T`` per expert span. FP32 rocBLAS, stored back as BF16."""
+    rows, k = x.shape
+    _, n, _ = w.shape
+    note_rocblas_gemm()
+    out = torch.empty(rows, n, dtype=torch.bfloat16, device=x.device)
+    xf = x.float()
+    for start, end, expert in expert_spans(tile_table):
+        out[start:end] = torch.mm(xf[start:end], w[expert].float().t())
+    return out
+
+
 def _grouped_mm_triton(x: Tensor, w: Tensor, tile_table: Tensor, bm: int) -> Tensor:
     """Compute grouped matmul using Triton. ``x`` is ``[rows, K]``, ``w`` is ``[B, N, K]`` bf16."""
     rows, k = x.shape
     _, n, _ = w.shape
+    if skip_triton_bf16_gemm(x.device):
+        return _grouped_mm_rocblas(x, w, tile_table)
     num_tiles = tile_table.shape[0]
-    cc_major = torch.cuda.get_device_capability(x.device)[0] if x.is_cuda else 0
+    # ROCm capability major >= 10 is RDNA2/3/4, not Blackwell. Never pick the SM100 tile on it.
+    cc_major = torch.cuda.get_device_capability(x.device)[0] if x.is_cuda and not on_rocm() else 0
     if cc_major >= 10 and n >= 128 and (n % 128 == 0) and (k % 64 == 0):
         # Verified fastest Blackwell SM120 config (RTX 5090 / RTX PRO 4500 / RTX PRO 6000)
         bn, bk, num_warps, num_stages = 128, 64, 8, 3
@@ -930,7 +948,7 @@ def hadamard(size: int, device: torch.device) -> Tensor:
 def rotate_groups(x: Tensor, size: int) -> Tensor:
     if not size:
         return x
-    if size == 256 and x.is_cuda and x.dtype == torch.bfloat16 and x.shape[-1] % 256 == 0 and x.numel() >= 524288:
+    if size == 256 and not on_rocm() and x.is_cuda and x.dtype == torch.bfloat16 and x.shape[-1] % 256 == 0 and x.numel() >= 524288:
         try:
             from .entropack_kernels import fast_convrot_256
 

@@ -101,6 +101,10 @@ if triton is not None:
 
 
 def usable(device: torch.device) -> bool:
+    # These kernels call NVIDIA libdevice. AMD also reports a GCN version here, not an SM
+    # (RDNA2 is (10, 3)), so the SM 8.9 test would enable them on every recent ROCm card.
+    if getattr(torch.version, "hip", None):
+        return False
     return triton is not None and device.type == "cuda" and torch.cuda.get_device_capability(device) >= (8, 9)
 
 
