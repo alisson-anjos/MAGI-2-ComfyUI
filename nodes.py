@@ -1251,6 +1251,11 @@ class MAGI2Sampler:
                     "default": False, "advanced": True,
                     "tooltip": "Draw live EntroPack bottleneck & what-if speedup curves inside this sampler monitor (zero cost when off).",
                 }),
+                "grow_upscaler": (["Pixels (Wan2.2 VAE)", "Latent Upscaler"], {
+                    "default": "Pixels (Wan2.2 VAE)", "advanced": True,
+                    "tooltip": "How Grow enlarges the video between two sizes. Pixels gives the cleaner picture. Latent Upscaler (experimental) takes about a "
+                               "second and little VRAM, for large or long videos, but can leave fine streaks. It needs latent_upscaler_wan22_48ch_v2.safetensors (16 MB) in models/latent_upscale_models.",
+                }),
             },
             "hidden": {
                 "unique_id": "UNIQUE_ID",
@@ -1282,6 +1287,7 @@ class MAGI2Sampler:
         grow: str = "Off",
         unique_id=None,
         spark_warmup: str = "Flash H8",
+        grow_upscaler: str = "Pixels (Wan2.2 VAE)",
     ):
         import time
 
@@ -1297,6 +1303,11 @@ class MAGI2Sampler:
         from .backend import small_start
 
         small_steps = latent_image.get("small_steps") or small_start.grow(str(grow), int(steps))
+        upscaler_path = None
+        if small_steps and grow_upscaler == "Latent Upscaler":
+            from .backend import latent_upscaler
+
+            upscaler_path = latent_upscaler.find()  # before the first step: a missing file must not cost a generation
         first_frame = latent_image.get("first_frame")
         if seconds == 0.0:
             seconds, fps = 0.04, 12.5
@@ -1389,6 +1400,7 @@ class MAGI2Sampler:
                 local_seconds=latent_image.get("local_seconds"),
                 small_steps=small_steps,
                 vae_path=self._vae_path() if small_steps else None,
+                upscaler_path=upscaler_path,
             )
         except torch.cuda.OutOfMemoryError as exc:
             from .backend.pipeline import longest_seconds

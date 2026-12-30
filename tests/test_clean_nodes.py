@@ -64,7 +64,7 @@ def test_clean_nodes_keep_advanced_collapsed():
     assert "video_shift" in adv_s and "attention_backend" in adv_s and "ref_latents" in adv_s
     # new fields go to the end: saved workflows keep their values by position
     order = list(mod.NODE_CLASS_MAPPINGS["MAGI2Sampler"].INPUT_TYPES()["optional"])
-    assert order[:3] == ["live_metrics", "top_k", "video_shift"] and order[-2:] == ["grow", "show_simulations"]
+    assert order[:3] == ["live_metrics", "top_k", "video_shift"] and order[-3:] == ["grow", "show_simulations", "grow_upscaler"]
     assert mod.NODE_CLASS_MAPPINGS["MAGI2Sampler"].INPUT_TYPES()["hidden"] == {"unique_id": "UNIQUE_ID"}
 
     vis_d, adv_d = _visible_and_advanced(mod.NODE_CLASS_MAPPINGS["MAGI2Decode"])
