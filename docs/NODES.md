@@ -56,9 +56,11 @@ Open [`t2v_refiner.json`](../examples/t2v_refiner.json). It needs two downloads:
 
 | File | Folder |
 | --- | --- |
-| [`magi2_refiner/`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2_refiner) from MAGI-2 Preview, all three shards and the index (13.48 GB) | `models/diffusion_models/magi2_refiner/` |
-| [`refiner_w1t7_1step_r128/adapters.pt`](https://huggingface.co/gc558/MAGI-2-preview-F1-Distill-RL-LoRAs/resolve/main/refiner_w1t7_1step_r128/adapters.pt?download=true) by gc558 | `models/loras/refiner_w1t7_1step_r128/adapters.pt` |
+| [`magi2_refiner_int8_convrot.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/magi2_refiner/magi2_refiner_int8_convrot.safetensors?download=true) (7.0 GB) **or** [`magi2_refiner_bf16.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/magi2_refiner/magi2_refiner_bf16.safetensors?download=true) (13.5 GB) | `models/diffusion_models/magi2_refiner/` |
+| [`magi2_refiner_distill_1step_lora.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/loras/magi2_refiner_distill_1step_lora.safetensors?download=true) (1.18 GB), made by [gc558](https://huggingface.co/gc558/MAGI-2-preview-F1-Distill-RL-LoRAs) | `models/loras/` |
 
-A 5 s clip of 896x512 becomes 1920x1088. On an RTX 5090 that took 33 s, plus 32 s to load the weights, with 10.6 GiB of VRAM.
+Take INT8 unless you want the original precision. On the same clip and seed the two pictures are almost identical (52 dB PSNR over 17 frames). INT8 needs about half the RAM, and the same VRAM. On an RTX 5090 the step took 21.8 s with INT8 and 18.7 s with BF16, for 5 s at 1360x752. The three original shards also still work. If you already have the LoRA as `adapters.pt`, keep it: it has the same values, and the node lists it too.
+
+A 5 s clip of 896x512 becomes 1920x1088. On an RTX 5090 that took 33 s with BF16, plus 32 s to load the weights, with 10.6 GiB of VRAM. With INT8 it took 39 s, plus 12 s to load, with 10.1 GiB.
 
 Start from 896x512 if you can: faces change more when the clip is smaller. The clip must be made at 12.5 fps.

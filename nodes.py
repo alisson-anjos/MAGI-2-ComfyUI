@@ -1504,7 +1504,7 @@ class MAGI2Refiner:
     FUNCTION = "refine"
     DESCRIPTION = (
         "Optional, between the Sampler and Decode. Makes a finished 12.5 fps clip about twice as large and 25 fps, "
-        "in one step. Uses the refiner of MAGI-2 Preview (13.5 GB) and its one-step LoRA. The sound stays the same."
+        "in one step. Uses the refiner of MAGI-2 Preview (7 GB in INT8, 13.5 GB in BF16) and its one-step LoRA. The sound stays the same."
     )
 
     @classmethod

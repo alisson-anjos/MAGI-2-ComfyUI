@@ -92,3 +92,61 @@ def test_whole_stage(tmp_path):
 def test_trained_size():
     assert R.trained_size(896, 512) == (1920, 1088) and R.trained_size(512, 896) == (1088, 1920)
     assert R.trained_size(672, 384) == (1440, 816) and R.trained_size(640, 352) == (1360, 752)
+
+
+def test_int8_file_gives_nearly_the_same_weights(tmp_path):
+    """The packed file against the shards, with and without the one-step LoRA, and what the node lists."""
+    import json
+    import pytest
+    from safetensors.torch import save_file
+    from backend import refiner_quant as Q
+    from build_refiner import build
+    g, r = torch.Generator().manual_seed(2), lambda *s: torch.randn(*s, generator=g)
+    shards, out = tmp_path / "shards", tmp_path / "out"
+    shards.mkdir()
+    name = "block.layers.0.attention.linear_g.weight"
+    tensors = {name: r(96, 4000).bfloat16(), "block.layers.0.mlp.pre_norm.weight": r(64), "post_adapter.final_linear_video.weight": r(8, 16),
+               **{f"block.layers.{i}.mlp.pre_norm.weight": r(8) for i in range(1, R.LAYERS)}}
+    save_file(tensors, str(shards / "a.safetensors"))
+    (shards / "model.safetensors.index.json").write_text(json.dumps({"weight_map": {k: "a.safetensors" for k in tensors}}))
+    for kind in (False, True):
+        build(shards, out / f"magi2_refiner_{'int8' if kind else 'bf16'}.safetensors", "cpu", kind)
+    low = {name.replace(".weight", f".lora_{k}.student_low"): t for k, t in (("A", r(3, 4, 4000) / 60), ("B", r(3, 32, 4) / 10))}
+    torch.save(low, tmp_path / "adapters.pt")
+    for adapter in ("", str(tmp_path / "adapters.pt")):
+        full, small = (R.load(str(out / f"magi2_refiner_{k}.safetensors"), adapter, "cpu") for k in ("bf16", "int8"))
+        a, b = full[0][0]["attention.linear_g.weight"], small[0][0]["attention.linear_g.weight"]
+        assert isinstance(b, Q.PackedWeight) and b.q.dtype == torch.int8
+        assert 0 < (a.float() - b.to("cpu").float()).norm() / a.float().norm() < 0.01
+        assert torch.equal(full[0][0]["mlp.pre_norm.weight"], small[0][0]["mlp.pre_norm.weight"])
+    with pytest.raises(ValueError, match="Multiple refiner"):
+        R.load(str(out), "", "cpu")
+    with pytest.raises(ValueError, match="new file"):
+        build(shards, out / "magi2_refiner_int8.safetensors", "cpu", True)
+
+
+def test_every_file_of_the_download_folder_is_listed(tmp_path, monkeypatch):
+    from backend import paths
+    folder = tmp_path / "magi2_refiner"
+    folder.mkdir()
+    for name in ("magi2_refiner_bf16.safetensors", "magi2_refiner_int8_convrot.safetensors"):
+        (folder / name).touch()
+    monkeypatch.setattr(paths, "_folder_roots", lambda kinds: [tmp_path])
+    singles = ["magi2_refiner/magi2_refiner_bf16.safetensors", "magi2_refiner/magi2_refiner_int8_convrot.safetensors"]
+    assert R.choices(False) == singles
+    (folder / "model.safetensors.index.json").touch()
+    assert R.choices(False) == singles + ["magi2_refiner"]
+
+
+def test_the_lists_hold_only_what_fits(tmp_path, monkeypatch):
+    from backend import paths
+    models, loras = tmp_path / "diffusion_models", tmp_path / "loras"
+    for file in (models / "magi2_refiner_int8_convrot.safetensors", loras / "adapters.pt", loras / "other_refiner_lora.safetensors"):
+        file.parent.mkdir(exist_ok=True)
+        file.touch()
+    monkeypatch.setattr(paths, "_folder_roots", lambda kinds: [tmp_path / k for k in kinds if (tmp_path / k).exists()])
+    assert R.choices(False) == ["magi2_refiner_int8_convrot.safetensors"]
+    assert R.choices(True) == ["adapters.pt"]   # saved from the browser, without its folder
+    assert R.where("adapters.pt") == str(loras / "adapters.pt")
+    (loras / R.DEFAULT_ADAPTER).touch()
+    assert R.DEFAULT_ADAPTER in R.choices(True) and R.DEFAULT_ADAPTER not in R.choices(False)
