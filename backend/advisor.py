@@ -262,7 +262,8 @@ def _pick_quant(hw: dict[str, Any], goal: str, model_choice: str) -> str:
     small = 0.0 < ram < 50.0 or (0.0 < vram < 20.0 and 0.0 < ram < 100.0)
     best = "QTIP-1.5-Mix (~105 GB)" if small else "QTIP 2-bit (~128 GB)"
     installed = [str(m).lower() for m in (hw.get("installed_models") or [])]
-    order = [best, "QTIP 2-bit (~128 GB)", "QTIP-1.5-Mix (~105 GB)", "W4A8 int (~256 GB)", "Ternary, low-end PC (~115 GB)"]
+    order = [best, "QTIP 2-bit (~128 GB)", "QTIP-1.5-Mix (~105 GB)", "W4A8 int (~256 GB)"]
+    # Never Ternary: QTIP-1.5-Mix is smaller and keeps more detail. It can still be chosen by hand.
     for name in order:
         if any(_QUANT_INFO[name]["folder"] in m or _QUANT_INFO[name]["key"] in m for m in installed):
             return name
@@ -353,6 +354,8 @@ def recommend_config(
         warnings.append(f"Recommended folder '{qinfo['folder']}' not detected locally (found: {', '.join(installed_models[:3])}).")
     elif not model_installed and not installed_models:
         warnings.append(f"No MAGI-2 checkpoint found yet. Run: {qinfo['download_cmd']}")
+    if picked_quant.startswith("Ternary"):
+        warnings.append("Ternary has less fine detail. QTIP-1.5-Mix is a smaller download (105 GiB) and keeps more of it.")
     if not has_dmd2:
         warnings.append("No DMD2 LoRA found in models/loras/. Download the updated 109 MB g0042 LoRA for 6 to 8 steps, or use 16 steps without LoRA.")
     if not hw.get("has_qwen", True):

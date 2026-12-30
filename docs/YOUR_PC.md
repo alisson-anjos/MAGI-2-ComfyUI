@@ -6,8 +6,8 @@ Find your card, then your RAM. The nodes read both by themselves, so in most cas
 
 | Card | 32 GB of RAM | 64 GB | 128 GB | 256 GB |
 | --- | --- | --- | --- | --- |
-| **12 to 16 GB** (RTX 4070, 4080, 5080) | QTIP-1.5-Mix or Ternary | QTIP-1.5-Mix | QTIP 2-bit | QTIP 2-bit |
-| **24 GB** (RTX 3090, 4090) | QTIP-1.5-Mix or Ternary | QTIP 2-bit | QTIP 2-bit | QTIP 2-bit |
+| **12 to 16 GB** (RTX 4070, 4080, 5080) | QTIP-1.5-Mix | QTIP-1.5-Mix | QTIP 2-bit | QTIP 2-bit |
+| **24 GB** (RTX 3090, 4090) | QTIP-1.5-Mix | QTIP 2-bit | QTIP 2-bit | QTIP 2-bit |
 | **32 GB** (RTX 5090) | QTIP-1.5-Mix | QTIP 2-bit | QTIP 2-bit | QTIP 2-bit or W4A8 |
 
 These are starting points; we tested the RTX 5090 most.
@@ -21,7 +21,7 @@ Commands, in the folder `ComfyUI/custom_nodes/MAGI-2-ComfyUI`:
 | W4A8, 256 GiB | `python download_models.py --quant w4a8` |
 | Ternary, 115 GiB | `python download_models.py --quant lf-ternary` |
 
-Ternary is another choice for low-end PCs, with less fine detail. QTIP-1.5-Mix is the smaller download of the two.
+On a low-end PC, take QTIP-1.5-Mix. Ternary still works, but it is the larger download of the two and has less fine detail.
 
 ## Why RAM matters
 
