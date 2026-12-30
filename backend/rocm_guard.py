@@ -13,6 +13,7 @@ import torch
 from torch import Tensor
 
 _told = False
+_skip_cache: dict[tuple[str, int | None], bool] = {}
 
 
 def on_rocm() -> bool:
@@ -42,12 +43,20 @@ def skip_triton_bf16_gemm(device: torch.device | int | None = None) -> bool:
     if not on_rocm():
         return False
     mode = os.environ.get("MAGI2_ROCM_GEMM", "").strip().lower()
+    index = device if isinstance(device, int) else getattr(device, "index", None)
+    key = (mode, index)
+    cached = _skip_cache.get(key)
+    if cached is not None:
+        return cached
     if mode == "rocblas":
-        return True
-    if mode == "triton":
-        return False
-    arch = gcn_arch(device)
-    return (not arch) or arch.startswith("gfx10")
+        result = True
+    elif mode == "triton":
+        result = False
+    else:
+        arch = gcn_arch(device)
+        result = (not arch) or arch.startswith("gfx10")
+    _skip_cache[key] = result
+    return result
 
 
 def hide_fp8_from_triton(sr: Tensor) -> bool:
@@ -74,11 +83,12 @@ def note_rocblas_gemm() -> None:
 
 
 def expert_spans(tile_table: Tensor | list) -> list[tuple[int, int, int]]:
-    """One ``(start, end, expert)`` per expert.
+    """One ``(first row, last row, expert)`` per expert.
 
-    Tile rows in this repo are ``(tile_start, expert_end, expert)``: every tile of one expert
-    stores the same end. Keeping the first row of each end is the whole span. If a tile instead
-    stores its own end, the ends differ and each row is kept, which is still a correct GEMM.
+    Two tile layouts exist. ``tiles()`` stores each tile's own end, so those ends differ.
+    ``_build_tile_table`` stores the expert end on every tile, so those ends match.
+    Merging consecutive rows of the same expert covers both: the span runs from the first
+    tile's start to the last tile's end.
     """
     if isinstance(tile_table, torch.Tensor):
         if tile_table.numel() == 0:
@@ -87,10 +97,15 @@ def expert_spans(tile_table: Tensor | list) -> list[tuple[int, int, int]]:
     else:
         rows = tile_table
     spans: list[tuple[int, int, int]] = []
-    previous_end = None
+    current: list[int] | None = None
     for start, end, expert in rows:
-        end_i = int(end)
-        if end_i != previous_end:
-            spans.append((int(start), end_i, int(expert)))
-            previous_end = end_i
+        start_i, end_i, expert_i = int(start), int(end), int(expert)
+        if current is None or expert_i != current[2]:
+            if current is not None:
+                spans.append((current[0], current[1], current[2]))
+            current = [start_i, end_i, expert_i]
+        else:
+            current[1] = end_i
+    if current is not None:
+        spans.append((current[0], current[1], current[2]))
     return spans

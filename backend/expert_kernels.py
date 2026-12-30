@@ -53,8 +53,19 @@ if triton is not None:
         tl.store(Out + token * stride + col, total.to(tl.bfloat16))
 
 
-def tiles(counts: list[int], rows: int, device: torch.device) -> Tensor:
+def tiles(counts: list[int], rows: int, device: torch.device) -> Tensor | list[tuple[int, int, int]]:
     """The tiles for ``counts[e]`` rows of each expert."""
+    if skip_triton_bf16_gemm(device):
+        # One CPU span per expert. A fine tile table would turn the rocBLAS path into one
+        # tiny GEMM per 32 or 64 rows.
+        spans: list[tuple[int, int, int]] = []
+        offset = 0
+        for expert, n in enumerate(counts):
+            n = int(n)
+            if n > 0:
+                spans.append((offset, offset + n, expert))
+                offset += n
+        return spans
     n = np.asarray(counts, dtype=np.int64)
     first = np.concatenate(([0], np.cumsum(n)[:-1]))
     each = -(-n // rows)

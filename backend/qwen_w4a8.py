@@ -89,9 +89,6 @@ def _use_torch_gated_delta_rule() -> None:
     for name in (
         "torch_chunk_gated_delta_rule",
         "torch_recurrent_gated_delta_rule",
-        "causal_conv1d_fn",
-        "causal_conv1d_forward",
-        "causal_conv1d_update",
     ):
         fn = getattr(qwen35, name, None)
         if fn is not None:
