@@ -306,12 +306,12 @@ def refine(samples: dict, text, weights, width: int, height: int, seed: int, dev
 DEFAULT_MODEL, DEFAULT_ADAPTER = "magi2_refiner", "refiner_w1t7_1step_r128/adapters.pt"
 
 
-def _found() -> dict:
+def _found(kinds: tuple = ("diffusion_models", "magi2", "loras")) -> dict:
     from .paths import _folder_roots
 
     found = {}
-    for root in _folder_roots(("diffusion_models", "magi2", "loras")):
-        for p in sorted(root.glob("*refiner*")) + sorted(root.glob("*/*refiner*")):
+    for root in _folder_roots(kinds):
+        for p in sorted(root.glob("*refiner*")) + sorted(root.glob("*/*refiner*")) + sorted(root.glob("adapters.pt")):
             if p.is_dir() and not any(p.glob("*.safetensors")):
                 for q in p.glob("*.pt"):
                     found.setdefault(q.relative_to(root).as_posix(), q)
@@ -331,7 +331,9 @@ def _is_adapter(name: str) -> bool:
 
 
 def choices(adapter: bool) -> list[str]:
-    names = [n for n in _found() if _is_adapter(n) == adapter]
+    # the loras folder may hold refiner LoRAs of other models: those are not the refiner itself
+    found = _found() if adapter else _found(("diffusion_models", "magi2"))
+    names = [n for n in found if _is_adapter(n) == adapter]
     return names or [DEFAULT_ADAPTER if adapter else DEFAULT_MODEL]
 
 

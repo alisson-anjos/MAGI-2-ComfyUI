@@ -136,3 +136,15 @@ def test_every_file_of_the_download_folder_is_listed(tmp_path, monkeypatch):
     assert R.choices(False) == singles
     (folder / "model.safetensors.index.json").touch()
     assert R.choices(False) == singles + ["magi2_refiner"]
+
+
+def test_the_lists_hold_only_what_fits(tmp_path, monkeypatch):
+    from backend import paths
+    models, loras = tmp_path / "diffusion_models", tmp_path / "loras"
+    for file in (models / "magi2_refiner_int8_convrot.safetensors", loras / "adapters.pt", loras / "other_refiner_lora.safetensors"):
+        file.parent.mkdir(exist_ok=True)
+        file.touch()
+    monkeypatch.setattr(paths, "_folder_roots", lambda kinds: [tmp_path / k for k in kinds if (tmp_path / k).exists()])
+    assert R.choices(False) == ["magi2_refiner_int8_convrot.safetensors"]
+    assert R.choices(True) == ["adapters.pt"]   # saved from the browser, without its folder
+    assert R.where("adapters.pt") == str(loras / "adapters.pt")
