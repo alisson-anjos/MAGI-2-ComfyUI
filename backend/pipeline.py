@@ -1121,7 +1121,6 @@ def sample_latents(
     local_seconds: tuple[float, float, int] | None = None,
     small_steps: list[tuple[int, float]] | None = None,
     vae_path: str | Path | None = None,
-    upscaler_path: str | Path | None = None,
 ) -> dict:
     """Run joint video + stereo audio denoising with layer-streamed W4A8 MAGI-2.
 
@@ -1130,7 +1129,6 @@ def sample_latents(
     ``plan_cb(dict)``: called once before the first step with the memory settings of this run.
     ``local_seconds``: (window, start of the video, steps in full size with full attention first), see ``local_attention``.
     ``small_steps``: [(number of first steps, scale), ...] to begin at a smaller size, see ``small_start``.
-    ``upscaler_path``: enlarge between the sizes with ``latent_upscaler`` and not through the pictures.
     ``vae_path``: the Wan 2.2 VAE that enlarges the video after these steps."""
     code_dir: Path = model_bundle["code_dir"]
     ensure_magi2_imports(code_dir)
@@ -1460,7 +1458,7 @@ def sample_latents(
                 text=prompt_texts[0].to(device), refs=refs_obj, device=device)
         print("[MAGI2-W4A8] Small start: " + ", ".join(
             f"{step_grids.count(g)} step(s) at {g[2] * ec.vae_stride[2]}x{g[1] * ec.vae_stride[1]}" for g in step_seqs), flush=True)
-        if vae_path is None and upscaler_path is None:
+        if vae_path is None:
             print("[MAGI2-W4A8] Small start: Wan2.2_VAE.pth is not in models/vae. Without it, latent bicubic resizing "
                   "can cause double-exposure ghosting (amplified by the Refiner). "
                   "Download: hf download Wan-AI/Wan2.2-TI2V-5B Wan2.2_VAE.pth --local-dir models/vae", flush=True)
@@ -1468,17 +1466,6 @@ def sample_latents(
     def _enlarged(clean: torch.Tensor, frames: int, height: int, width: int, t: float) -> torch.Tensor:
         t_s = time.time()
         # Almost pure noise comes on top: the blocks that a direct enlargement leaves are not visible under it.
-        if upscaler_path is not None and t < 0.95 and frames == clean.shape[1]:
-            from . import latent_upscaler
-
-            try:
-                out = latent_upscaler.enlarge(clean, height, width, upscaler_path)
-                print(f"[MAGI2-W4A8] Enlarged to {width * ec.vae_stride[2]}x{height * ec.vae_stride[1]} in {time.time() - t_s:.1f}s (latent upscaler)", flush=True)
-                return out
-            except torch.cuda.OutOfMemoryError:
-                print("[MAGI2-W4A8] Latent upscaler: not enough VRAM, enlarging through the pictures", flush=True)
-                gc.collect()
-                torch.cuda.empty_cache()
         by_picture = vae_path is not None and (t < 0.95 or frames != clean.shape[1])
         for attempt in range(2 if by_picture else 0):
             try:
