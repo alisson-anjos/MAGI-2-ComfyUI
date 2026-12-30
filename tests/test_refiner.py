@@ -148,3 +148,5 @@ def test_the_lists_hold_only_what_fits(tmp_path, monkeypatch):
     assert R.choices(False) == ["magi2_refiner_int8_convrot.safetensors"]
     assert R.choices(True) == ["adapters.pt"]   # saved from the browser, without its folder
     assert R.where("adapters.pt") == str(loras / "adapters.pt")
+    (loras / R.DEFAULT_ADAPTER).touch()
+    assert R.DEFAULT_ADAPTER in R.choices(True) and R.DEFAULT_ADAPTER not in R.choices(False)

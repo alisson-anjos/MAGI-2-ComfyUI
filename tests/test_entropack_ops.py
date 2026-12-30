@@ -28,6 +28,7 @@ def test_paths_recognize_entropack() -> None:
     assert _is_magi_name("entropack_3.4b_sharded")
     assert not _is_lora_name("entropack_2.3b.safetensors")
     assert _is_lora_name("magi2_dmd2_v3.safetensors")
+    assert not _is_lora_name("magi2_refiner_distill_1step_lora.safetensors")
 
 
 def test_pread_matches_safetensors_and_prefetch(tmp_path: Path) -> None:

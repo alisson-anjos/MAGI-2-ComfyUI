@@ -132,7 +132,7 @@
     "_meta": {
       "title": "MAGI-2 · Refiner",
       "refiner_url": "https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2_refiner",
-      "one_step_lora_url": "https://huggingface.co/gc558/MAGI-2-preview-F1-Distill-RL-LoRAs/resolve/main/refiner_w1t7_1step_r128/adapters.pt?download=true"
+      "one_step_lora_url": "https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/loras/magi2_refiner_distill_1step_lora.safetensors?download=true"
     },
     "inputs": {
       "samples": [
@@ -144,7 +144,7 @@
         0
       ],
       "refiner": "magi2_refiner/magi2_refiner_int8_convrot.safetensors",
-      "one_step_lora": "refiner_w1t7_1step_r128/adapters.pt",
+      "one_step_lora": "magi2_refiner_distill_1step_lora.safetensors",
       "size": "Trained size (about 2.1x)",
       "seed": 0,
       "noise": 220,

@@ -152,6 +152,7 @@ def _is_lora_name(name: str) -> bool:
     return (
         low.endswith(".safetensors")
         and low not in ("audio_latent_stats.safetensors", *TINY_DECODERS)
+        and "refiner" not in low  # chosen in the Refiner node
         and not low.startswith(("qwen", "magi2_qtip", "magi2_w4a8", "magi2_lf_non_moe", "entropack_"))
     )
 

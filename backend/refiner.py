@@ -303,7 +303,7 @@ def refine(samples: dict, text, weights, width: int, height: int, seed: int, dev
 
 # --- finding the files ------------------------------------------------------------------------
 
-DEFAULT_MODEL, DEFAULT_ADAPTER = "magi2_refiner", "refiner_w1t7_1step_r128/adapters.pt"
+DEFAULT_MODEL, DEFAULT_ADAPTER = "magi2_refiner", "magi2_refiner_distill_1step_lora.safetensors"
 
 
 def _found(kinds: tuple = ("diffusion_models", "magi2", "loras")) -> dict:
