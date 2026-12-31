@@ -160,7 +160,7 @@ On an RTX 4090 (`96 GB PC`, `896×512 65f`, `8 steps`), `enlarge_picture` takes 
 ## Experimental mHC cache for EntroPack
 
 In **MAGI-2 · Sampler**, select **mHC Cache (EntroPack, experimental)** under
-`speed_mode`. Use one clip, at least 8 steps, Euler or `unipc2_bh2_logsnr`, `magi2_shifted`, default
+`speed_mode`. Use one clip, at least 8 steps, Euler or UniPC2 BH2, `magi2_shifted`, default
 shifts (7 and 3), Grow off and no LoRA, custom sigmas or Long Video.
 
 Inspired by [LiteCa](https://arxiv.org/abs/2612.06318), this MAGI-2 experiment

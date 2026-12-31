@@ -289,7 +289,7 @@
         42,
         "fixed",
         16,
-        "unipc2_bh2_logsnr",
+        "unipc2_bh2_shifted",
         "magi2_shifted",
         "Turbo (1.9x)",
         true,
@@ -463,10 +463,10 @@
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "Euler or UniPC2: ghosting",
+      "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**UniPC2 can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps.\n\nIf you see it, set `sampler_name` to `euler`: 16 steps without a LoRA, or 6 to 8 steps with the DMD2 LoRA."
+        "**This workflow uses the normal schedule** (`unipc2_bh2_shifted`). `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\n`euler` uses the normal schedule too."
       ],
       "color": "#432",
       "bgcolor": "#653"

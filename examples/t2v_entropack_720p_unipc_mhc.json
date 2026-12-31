@@ -427,10 +427,10 @@
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "Euler or UniPC2: ghosting",
+      "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**UniPC2 can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps.\n\nThis workflow uses `euler` for that reason. More steps give more detail: with 16, the cache also reuses 5 steps instead of 1.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
+        "**This workflow uses `euler` on the normal schedule.** `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\nMore steps give more detail: with 16, the cache also reuses 5 steps instead of 1.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
       ],
       "color": "#432",
       "bgcolor": "#653"

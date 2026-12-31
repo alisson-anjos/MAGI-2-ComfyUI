@@ -556,13 +556,14 @@ function createPanel(node) {
 
         ctx.font = "600 10px system-ui";
         ctx.fillStyle = C.soft;
-        const uniPC = widgetValue(node, "sampler_name", "euler") === "unipc2_bh2_logsnr"
-            && !node.inputs?.some(input => input.name === "sampler" && input.link != null);
+        const algorithm = node.inputs?.some(input => input.name === "sampler" && input.link != null)
+            ? "custom" : widgetValue(node, "sampler_name", "euler");
+        const uniPC = algorithm === "unipc2_bh2_logsnr";
         const baseTime = (i) => {
             if (!uniPC || steps < 3 || i === 0 || i === steps) return 1 - i / steps;
             return 1 / (1 + Math.pow(15, 2 * (i - 1) / (steps - 2) - 1));
         };
-        ctx.fillText(uniPC ? "UNIPC2 BH2 LOGSNR" : "SHIFTED EULER SCHEDULE", 10, c2Y + 13);
+        ctx.fillText(uniPC ? "UNIPC2 BH2 LOGSNR" : algorithm === "unipc2_bh2_shifted" ? "UNIPC2 BH2 SHIFTED" : "SHIFTED EULER SCHEDULE", 10, c2Y + 13);
         ctx.textAlign = "right";
         ctx.fillStyle = C.cyan;
         ctx.fillText(`● video s=${plan.vShift.toFixed(1)}`, W - 92, c2Y + 13);

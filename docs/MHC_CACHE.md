@@ -8,7 +8,7 @@ Download the [720p Euler workflow](https://github.com/alisson-anjos/MAGI-2-Comfy
 
 1. Load an EntroPack model and use a single prompt with batch size 1.
 2. In **MAGI-2 · Sampler**, choose **mHC Cache (EntroPack, experimental)** under `speed_mode`.
-3. Select `euler` (used in the workflow) or `unipc2_bh2_logsnr`, which can cause ghosting, with `magi2_shifted`, video shift 7 and audio shift 3. Use at least 8 steps.
+3. Select `euler` (used in the workflow) or `unipc2_bh2_shifted`. `unipc2_bh2_logsnr` can cause ghosting. Keep `magi2_shifted`, video shift 7 and audio shift 3. Use at least 8 steps.
 4. Turn off Grow and Long Video. Disconnect LoRAs, custom SAMPLER and SIGMAS inputs.
 5. Render a second clip with Exact. Keep the same seed, prompt, sampler and memory settings. Compare motion, fine textures and audio.
 

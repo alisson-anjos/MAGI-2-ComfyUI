@@ -1197,11 +1197,14 @@ def sample_latents(
     sigmas_sched = build_video_sigmas(int(steps), scheduler=scheduler, video_shift=float(video_shift), sigmas_override=sigmas)
     eff_steps = max(1, int(sigmas_sched.numel()) - 1)
     from . import unipc_rf
-    use_unipc = sampler is None and sampler_name == unipc_rf.NAME
+    use_unipc = sampler is None and sampler_name in (unipc_rf.NAME, unipc_rf.SHIFTED)
     if use_unipc:
         if sigmas is not None or scheduler != "magi2_shifted":
-            raise ValueError("unipc2_bh2_logsnr uses its own grid. Select magi2_shifted and disconnect SIGMAS.")
-        sigmas_sched = unipc_rf.schedule(eff_steps, float(video_shift))
+            raise ValueError(f"{sampler_name} requires magi2_shifted. Disconnect SIGMAS.")
+        if sampler_name == unipc_rf.SHIFTED:
+            sigmas_sched, shifted_audio = unipc_rf.shifted_pair(eff_steps, video_shift, audio_shift, loras)
+        else:
+            sigmas_sched = unipc_rf.schedule(eff_steps, float(video_shift))
     use_official_euler = (
         sampler is None
         and sigmas is None
@@ -1219,6 +1222,8 @@ def sample_latents(
     solvers = [unipc_rf.UniPC2() for _ in range(2 * batch_n)] if use_unipc else []
 
     def native_times():
+        if use_unipc and sampler_name == unipc_rf.SHIFTED:
+            return sigmas_sched, shifted_audio
         if use_unipc:
             from .samplers import coupled_audio_sigma
             audio = [coupled_audio_sigma(float(v), video_shift, audio_shift)[0] for v in sigmas_sched]
@@ -1261,7 +1266,7 @@ def sample_latents(
     _is_ep = is_entropack_dir(model_path)
     if cache_mode == "mHC Cache":
         if not _is_ep or not use_native or batch_n != 1 or small_steps or loras or eff_steps < 8:
-            raise ValueError("mHC Cache requires EntroPack, default shifted Euler or UniPC2 BH2 LogSNR, 8+ steps, one clip, Grow off and no LoRA.")
+            raise ValueError("mHC Cache requires EntroPack, default shifted Euler or UniPC2 BH2, 8+ steps, one clip, Grow off and no LoRA.")
     if show_simulations and sim_cb is not None and not _is_ep:
         import os
         import time as _time
@@ -1486,7 +1491,7 @@ def sample_latents(
         small_count = sum(g != grid for g in step_grids)
     if small_count:
         if not use_native or batch_n > 1:
-            raise ValueError("Grow works with euler or unipc2_bh2_logsnr, scheduler magi2_shifted, the default shifts, one prompt and batch_size 1.")
+            raise ValueError("Grow works with euler or UniPC2 BH2, scheduler magi2_shifted, the default shifts, one prompt and batch_size 1.")
         save_resume_checkpoint = False
         for g in dict.fromkeys(step_grids):
             step_seqs[g] = clip_seqs[0] if g == grid else Sequence(

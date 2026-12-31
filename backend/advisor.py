@@ -390,7 +390,7 @@ def recommend_config(
         "height": int(height),
         "steps": int(steps),
         "use_dmd2_lora": use_dmd2_lora,
-        "sampler_name": "unipc2_bh2_logsnr",
+        "sampler_name": "unipc2_bh2_shifted",
         "scheduler": "magi2_shifted",
         "video_shift": 7.0,
         "audio_shift": 3.0,

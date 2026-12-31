@@ -51,23 +51,23 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 
 | Setting | Value |
 | --- | --- |
-| `sampler_name` | `unipc2_bh2_logsnr` |
+| `sampler_name` | `unipc2_bh2_shifted` |
 | `scheduler` | `magi2_shifted` |
 | `steps` | `8` |
 | `video_shift` / `audio_shift` | `7` / `3` |
 | `speed_mode` / `grow` | `Exact` / `Off` |
 
-Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with a paired LogSNR schedule for video and audio. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
+Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with the model's normal schedules for video and audio. `unipc2_bh2_logsnr` is the same solver with a LogSNR schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
 
-> **UniPC2 can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps. In our 720p fight scene with 4 steps it was strong, both with and without the DMD2 LoRA. `euler` with the DMD2 LoRA was much cleaner. If you see ghosts, set `sampler_name` to `euler`: with the DMD2 LoRA for few steps, or with 16 steps without a LoRA.
+> **The LogSNR schedule can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps. In our 720p fight scene (4 steps, DMD2 LoRA) both Euler and UniPC2 showed it with LogSNR, and neither did with the normal schedule. The workflows now use the normal one: `unipc2_bh2_shifted`, or `euler`.
 
-We tested this setup on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
+Our first 8-step test used the LogSNR schedule on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
 
 Not sure about the settings? In *MAGI-2 · Hardware Advisor*, on the left of every workflow, press **Apply to MAGI-2 Nodes**. It fills in what fits your PC.
 
 ### Optional EntroPack mHC Cache
 
-For one clip with 8 or more steps, try **mHC Cache (EntroPack, experimental)** in `speed_mode`. Use UniPC2 BH2 + LogSNR or shifted Euler, turn Grow off and disconnect LoRAs. Our [mHC Cache experiments](docs/MHC_CACHE.md) showed 12.6% less sampling time in one 8-step comparison. Motion and fine detail can change. Exact remains the default.
+For one clip with 8 or more steps, try **mHC Cache (EntroPack, experimental)** in `speed_mode`. Use `euler` or UniPC2 BH2, turn Grow off and disconnect LoRAs. Our [mHC Cache experiments](docs/MHC_CACHE.md) showed 12.6% less sampling time in one 8-step comparison. Motion and fine detail can change. Exact remains the default.
 
 ## Workflows
 

@@ -1,8 +1,8 @@
 # Fast LoRA: 6 to 8 steps instead of 16
 
-**For 8 steps without a LoRA**, use [UniPC2 BH2 + LogSNR for MAGI-2](README.md#8-steps-without-a-dmd-lora). To reproduce the original LoRA training schedule below, select `euler` instead of the example workflows’ new sampler.
+**For 8 steps without a LoRA**, see [UniPC2 for MAGI-2](README.md#8-steps-without-a-dmd-lora). The LoRA was trained on the normal schedule: use `euler` or `unipc2_bh2_shifted`.
 
-> **With a LoRA, use `euler`.** UniPC2 can cause ghosting (doubled or smeared arms, legs and bodies). In our 720p fight scene with 4 steps and the DMD2 LoRA, `euler` was much cleaner.
+> **Do not use `unipc2_bh2_logsnr` with a LoRA.** Its LogSNR schedule caused ghosting (doubled or smeared arms, legs and bodies) in our 720p fight scene with 4 steps. `euler` and `unipc2_bh2_shifted` did not.
 
 A distillation LoRA (DMD2) for MAGI-2, trained with [LatentFlow](https://github.com/alisson-anjos/LatentFlow). It works for text, picture and reference to video. It is still in training.
 
