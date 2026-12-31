@@ -430,7 +430,7 @@
       "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**This workflow uses the normal schedule** (`unipc2_bh2_shifted`). `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\nMore steps give more detail: with 16, the cache also reuses 5 steps instead of 1.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
+        "**Keep `sampler_name` on `unipc2_bh2_shifted` and `scheduler` on `magi2_shifted`** (not `normal`). `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\nMore steps give more detail: with 16, the cache also reuses 5 steps instead of 1.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
       ],
       "color": "#432",
       "bgcolor": "#653"

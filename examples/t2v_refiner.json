@@ -586,7 +586,7 @@
       "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**This workflow uses the normal schedule** (`unipc2_bh2_shifted`). `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\n`euler` uses the normal schedule too."
+        "**Keep `sampler_name` on `unipc2_bh2_shifted` and `scheduler` on `magi2_shifted`** (not `normal`). `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\n`euler` with `magi2_shifted` works too."
       ],
       "color": "#432",
       "bgcolor": "#653"

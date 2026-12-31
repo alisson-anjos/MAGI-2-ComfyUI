@@ -1,6 +1,6 @@
 # Fast LoRA: 6 to 8 steps instead of 16
 
-**For 8 steps without a LoRA**, see [UniPC2 for MAGI-2](README.md#8-steps-without-a-dmd-lora). The LoRA was trained on the normal schedule: use `euler` or `unipc2_bh2_shifted`.
+**For 8 steps without a LoRA**, see [UniPC2 for MAGI-2](README.md#8-steps-without-a-dmd-lora). The LoRA was trained on the model's own schedule: use `euler` or `unipc2_bh2_shifted`, with `scheduler` on `magi2_shifted`.
 
 > **Do not use `unipc2_bh2_logsnr` with a LoRA.** Its LogSNR schedule caused ghosting (doubled or smeared arms, legs and bodies) in our 720p fight scene with 4 steps. `euler` and `unipc2_bh2_shifted` did not.
 

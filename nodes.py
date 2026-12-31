@@ -375,7 +375,7 @@ class MAGI2W4A8Sampler:
                 "first_frame": ("MAGI2_FIRST_FRAME",),
                 "sampler_name": (_MAGI2_SAMPLERS, {
                     "default": "euler",
-                    "tooltip": "UniPC2 BH2 shifted uses the normal schedule, like euler. LogSNR can cause ghosting with few steps. A SAMPLER wire overrides this choice.",
+                    "tooltip": "UniPC2 BH2 shifted uses the model's own schedule, like euler. LogSNR can cause ghosting with few steps. A SAMPLER wire overrides this choice.",
                 }),
                 "scheduler": (_MAGI2_SCHEDULERS, {
                     "default": "magi2_shifted",
@@ -1213,7 +1213,7 @@ class MAGI2Sampler:
                 "latent_image": ("MAGI2_LATENT",),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
-                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_shifted", "tooltip": "UniPC2 BH2 shifted uses the normal schedule, like euler. LogSNR can cause ghosting with few steps. Keep magi2_shifted and disconnect SIGMAS."}),
+                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_shifted", "tooltip": "UniPC2 BH2 shifted uses the model's own schedule, like euler. LogSNR can cause ghosting with few steps. Keep magi2_shifted and disconnect SIGMAS."}),
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",

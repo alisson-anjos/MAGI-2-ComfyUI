@@ -57,9 +57,9 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 | `video_shift` / `audio_shift` | `7` / `3` |
 | `speed_mode` / `grow` | `Exact` / `Off` |
 
-Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with the model's normal schedules for video and audio. `unipc2_bh2_logsnr` is the same solver with a LogSNR schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
+Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with the model's own schedules for video and audio. `unipc2_bh2_logsnr` is the same solver with a LogSNR schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
 
-> **The LogSNR schedule can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps. In our 720p fight scene (4 steps, DMD2 LoRA) both Euler and UniPC2 showed it with LogSNR, and neither did with the normal schedule. The workflows now use the normal one: `unipc2_bh2_shifted`, or `euler`.
+> **The LogSNR schedule can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps. In our 720p fight scene (4 steps, DMD2 LoRA) both Euler and UniPC2 showed it with LogSNR, and neither did with the model's own schedule. The workflows now use that one: `unipc2_bh2_shifted` or `euler`, with `scheduler` on `magi2_shifted` (not `normal`).
 
 Our first 8-step test used the LogSNR schedule on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
 
