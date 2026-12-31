@@ -270,3 +270,18 @@ def test_only_some_steps(tmp_path):
     part = sp.ExpertsProfile(file, 1.0, first_step=2, last_step=4)
     assert [part.works_in(step) for step in range(6)] == [False, True, True, True, False, False]
     assert part.label != sp.ExpertsProfile(file, 1.0).label
+
+
+def test_the_sampler_finds_everything_it_asks_of_a_profile(tmp_path):
+    """The same code samples with a profile and while one is made: both need what it uses without ``getattr``."""
+    import ast
+    from pathlib import Path
+
+    from backend import pipeline
+
+    tree = ast.parse(Path(pipeline.__file__).read_text(encoding="utf-8"))
+    asked = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "profile"}
+    assert "summary" in asked
+    for profile in (sp.ExpertsProfile(recorded(tmp_path), 1.0), sp.ProfileRecorder([0, 1])):
+        assert not [name for name in asked if not hasattr(profile, name)]
+        assert profile.summary()

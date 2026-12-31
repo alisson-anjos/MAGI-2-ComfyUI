@@ -140,6 +140,10 @@ class ExpertsProfile:
         self._ready: dict[int, Tensor] = {}  # the levels of every layer, in the order of this model
         self._order = None
 
+    def summary(self) -> str:
+        """For the panel."""
+        return f"{self.path.stem} ({self.strength:g})"
+
     @property
     def order(self) -> dict[int, Tensor] | None:
         """See ``expert_order``."""
@@ -220,6 +224,10 @@ class ProfileRecorder:
     """Measures the work of every neuron in two groups of clips, for the picture only. Changes nothing."""
 
     order = None  # see ``expert_order``
+
+    def summary(self) -> str:
+        """For the panel."""
+        return "making a profile"
 
     def works_in(self, step: int) -> bool:
         return True

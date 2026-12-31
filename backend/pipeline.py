@@ -1569,18 +1569,13 @@ def sample_latents(
             for item in (loras or [])
             if isinstance(item, dict) and item.get("path") and float(item.get("strength", 1.0)) != 0.0
         )
-        _prof_str = (
-            f"{Path(profile.path).stem if getattr(profile, 'path', None) else 'profile'} ({float(profile.strength):g})"
-            if profile is not None
-            else ""
-        )
         _grow_str = f"{len(small_steps) + 1} sizes" if small_steps else ""
         _tel_obj.attention = _attn_str
         _tel_obj.tokens = int(max(seq_lens))
         _tel_obj.sampler_name = str(sampler_name)
         _tel_obj.speed_mode = "Exact" if cache_mode == "Off (Exact)" else str(cache_mode)
         _tel_obj.lora_summary = _lora_str
-        _tel_obj.profile_summary = _prof_str
+        _tel_obj.profile_summary = "" if profile is None else profile.summary()
         _tel_obj.grow_summary = _grow_str
     auto = swap.vram_preset != "Manual"
     if local_seconds is not None:
