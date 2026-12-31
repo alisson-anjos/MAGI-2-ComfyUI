@@ -76,7 +76,7 @@ def test_groups_follow_the_joined_clips():
 
 def test_wrong_models_and_files_are_refused(tmp_path):
     style = sp.ExpertsProfile(recorded(tmp_path), 1.0)
-    with pytest.raises(ValueError, match="parts removed"):
+    with pytest.raises(ValueError, match="neurons removed"):
         style.begin_layer(2, "cpu", EXPERTS, NEURONS - 1)
     with pytest.raises(ValueError, match="nothing for layer"):
         style.begin_layer(3, "cpu", EXPERTS, NEURONS)
@@ -143,49 +143,56 @@ def test_a_stopped_video_is_not_continued_with_another_style(tmp_path):
     assert path(labels[1]) == path(sp.ExpertsProfile(file, 1.0).label)
 
 
-def per_expert_model(folder, bias):
-    import json
-
+def router_model(folder, ids, file="a.safetensors"):
     from safetensors.torch import save_file
 
-    keys = [f"block.layers.{li}.mlp.moe_mlp.router.expert_bias" for li in (2, 20, 37)]
-    save_file({key: bias[int(key.split(".")[2]) - 2].clone() for key in keys}, str(folder / "a.safetensors"))
-    index = {"metadata": {"per_expert_permuted": "True"}, "weight_map": {key: "a.safetensors" for key in keys}}
-    (folder / "model.safetensors.index.json").write_text(json.dumps(index))
+    folder.mkdir(exist_ok=True)
+    save_file({f"block.layers.{li + 2}.mlp.moe_mlp.router.weight": torch.cat([one.flatten(0, 1), torch.ones(one.shape[0] * one.shape[1], 4)], 1)
+               for li, one in enumerate(ids)}, str(folder / file))
+    return folder
 
 
-def test_the_order_of_a_per_expert_model(tmp_path):
+def test_the_order_is_found_for_any_model(tmp_path):
     from safetensors.torch import load_file
 
-    known = load_file(str(sp.ORDER_FILE))
-    per_expert_model(tmp_path, known["bias"])
-    order = sp.expert_order(tmp_path)
-    assert order.shape == (36, 16, 256)
-    assert torch.equal(order.sort(-1).values, torch.arange(256).expand(36, 16, 256))  # every expert once
+    torch.manual_seed(0)
+    ids = load_file(str(sp.IDS_FILE))["ids"].float()
+    assert ids.shape == (36, 16, 256, sp.COLUMNS)
+    same = router_model(tmp_path / "same", ids)
+    assert sp.expert_order(same) is None and sp.expert_order(same / "a.safetensors") is None  # a folder or one file
+    noisy = ids * (1 + 0.01 * torch.randn_like(ids))  # a router that was trained further
+    assert sp.expert_order(router_model(tmp_path / "noisy", noisy)) is None
 
-    other = tmp_path / "other"
-    other.mkdir()
-    per_expert_model(other, known["bias"].flip(-1))
-    with pytest.raises(ValueError, match="order"):
-        sp.expert_order(other)
+    want = torch.stack([torch.stack([torch.randperm(256) for _ in range(16)]) for _ in range(36)])
+    for name, places in (("moved", want), ("fewer", want[..., :200])):
+        order = sp.expert_order(router_model(tmp_path / name, noisy.gather(2, places[..., None].expand(-1, -1, -1, sp.COLUMNS))))
+        assert all(torch.equal(order[li + 2], places[li]) for li in range(36)), name
+
+    with pytest.raises(ValueError, match="not those of MAGI-2"):
+        sp.expert_order(router_model(tmp_path / "other", torch.randn_like(ids) * 0.001))
+    with pytest.raises(ValueError, match="no router"):
+        (tmp_path / "empty").mkdir()
+        sp.expert_order(tmp_path / "empty")
 
 
-def test_a_profile_follows_experts_that_moved(tmp_path):
-    order = torch.stack([torch.randperm(EXPERTS) for _ in range(HEADS)])[None]
+def test_a_profile_follows_experts_that_moved(monkeypatch, tmp_path):
+    monkeypatch.setattr(sp, "ORIGINAL_EXPERTS", EXPERTS)
+    order = {2: torch.stack([torch.randperm(EXPERTS) for _ in range(HEADS)])}
     work = torch.rand(HEADS, 2, EXPERTS, NEURONS) + 0.01
     files = []
     for name, moved in (("original", None), ("moved", order)):
         recorder = sp.ProfileRecorder([0, 1])
         recorder.order = moved
-        recorder.work[2] = work if moved is None else torch.stack([one[:, places] for one, places in zip(work, order[0])])
+        recorder.work[2] = work if moved is None else torch.stack([one[:, places] for one, places in zip(work, order[2])])
         files.append(recorder.save(tmp_path / f"{name}.safetensors", {}))
     first, second = (sp.ExpertsProfile(file, 1.0) for file in files)
     assert torch.equal(first.data["levels.2"], second.data["levels.2"])  # the same file from both models
     first.begin_layer(2, "cpu", EXPERTS, NEURONS)
-    second.order = order
-    second.begin_layer(2, "cpu", EXPERTS, NEURONS)
-    for head in range(HEADS):
-        assert torch.equal(second._levels[head], first._levels[head][order[0, head]])
+    for places in (order[2], order[2][:, :5]):  # moved, and with three experts less
+        second.order = {2: places}
+        second.begin_layer(2, "cpu", places.shape[1], NEURONS)
+        for head in range(HEADS):
+            assert torch.equal(second._levels[head], first._levels[head][places[head]])
 
 
 def test_only_some_steps(tmp_path):

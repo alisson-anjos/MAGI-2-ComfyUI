@@ -1892,11 +1892,9 @@ A small dog plays with a ball in a green garden with trees and a wooden house. L
 A city street at night in the rain, cars pass, lights shine on the wet road. The camera moves slowly forward."""
 
 
-def _only_entropack(model: dict) -> None:
-    from .backend.entropack_ops import is_entropack_dir
-
-    if not is_entropack_dir(model["model_path"]):
-        raise ValueError("Experts profiles work with EntroPack models for now. Choose an EntroPack model in MAGI-2 · Load Model.")
+def _not_ternary(model: dict) -> None:
+    if model.get("progressive_experts_dir") and model.get("progressive_bpw", "Off") != "Off":
+        raise ValueError("Experts profiles do not work with the Ternary models. Choose an EntroPack, QTIP or W4A8 model in MAGI-2 · Load Model.")
 
 
 class MAGI2UseExpertsProfile:
@@ -1907,14 +1905,14 @@ class MAGI2UseExpertsProfile:
     FUNCTION = "use"
     DESCRIPTION = (
         "Pushes the picture toward the style of a small profile file, without a style word in the prompt. The model itself "
-        "is not changed. Put it between Load Model and Sampler. Works with EntroPack models."
+        "is not changed. Put it between Load Model and Sampler. Works with every model except Ternary."
     )
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model, with an EntroPack model. A LoRA can come before or after this node. With two of these nodes in a row, only the last one counts."}),
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model: EntroPack, QTIP or W4A8. A LoRA can come before or after this node. With two of these nodes in a row, only the last one counts."}),
                 "profile": (choices_for("experts_profile"), {
                     "tooltip": "The style to use. The list shows the profiles in ComfyUI/models/magi2-profiles. Press R after you add one. Get the anime profile with: python download_models.py --profiles",
                 }),
@@ -1947,7 +1945,7 @@ class MAGI2UseExpertsProfile:
             return (model,)
         from .backend.experts_profile import ExpertsProfile
 
-        _only_entropack(model)
+        _not_ternary(model)
         return ({**model, "experts_profile": ExpertsProfile(resolve_asset("experts_profile", profile), float(strength), first_step, last_step)},)
 
 
@@ -1964,14 +1962,14 @@ class MAGI2CreateExpertsProfile:
     DESCRIPTION = (
         "Makes an experts profile from words. It generates every scene twice, once in your style and once in the other one, "
         "measures which neurons work more in your style, and saves that in ComfyUI/models/magi2-profiles. Needed once per style. "
-        "Connect samples to Decode Batch to see the clips of the last run: first your style, then the other one. Works with EntroPack models."
+        "Connect samples to Decode Batch to see the clips of the last run: first your style, then the other one. Works with every model except Ternary."
     )
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model, with an EntroPack model. A LoRA before this node is part of what it learns from. A profile before it is ignored."}),
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model: EntroPack, QTIP or W4A8. A LoRA before this node is part of what it learns from. A profile before it is ignored."}),
                 "text_encoder": (choices_for("text_encoder"), {"tooltip": "The model that reads your text. Leave it at auto."}),
                 "file_name": ("STRING", {"default": "my_style", "tooltip": "Name of the new profile, for example watercolor. It is saved in ComfyUI/models/magi2-profiles. A file with the same name is replaced."}),
                 "style": ("STRING", {
@@ -2005,7 +2003,7 @@ class MAGI2CreateExpertsProfile:
         from .backend.pipeline import encode_text_batch
         from .backend.experts_profile import ProfileRecorder, read_scenes
 
-        _only_entropack(model)
+        _not_ternary(model)
         path = new_profile_path(file_name)
         scene_list = read_scenes(scenes, scenes_file)
         if len(scene_list) < 2:

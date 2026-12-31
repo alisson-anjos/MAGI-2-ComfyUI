@@ -1271,8 +1271,6 @@ def sample_latents(
 
     _is_ep = is_entropack_dir(model_path)
     profile = model_bundle.get("experts_profile")
-    if profile is not None and not _is_ep:
-        raise ValueError("Experts profiles work with EntroPack models for now. Choose an EntroPack model in MAGI-2 · Load Model.")
     if profile is not None:
         from .entropack_dynamic import is_dynamic_entropack_dir
         from .experts_profile import expert_order
@@ -1380,7 +1378,6 @@ def sample_latents(
         )
         if cache_mode == "mHC Cache":
             wrapper.stream_cache = mhc_cache.StreamCache(eff_steps)
-        wrapper.profile = profile
     else:
         wrapper = StreamingMagi2Wrapper(
             model,
@@ -1403,6 +1400,7 @@ def sample_latents(
             progressive_experts_dir=model_bundle.get("progressive_experts_dir"),
             progressive_bpw=model_bundle.get("progressive_bpw", "Off"),
         )
+    wrapper.profile = profile
 
     from .attention import layout, local_parts, sparse_now
     refs_rows = [0]

@@ -4,6 +4,6 @@ __pycache__/
 .DS_Store
 *.mp4
 *.safetensors
-!backend/native/per_expert_order.safetensors
+!backend/native/expert_ids.safetensors
 *.zip
 *.log

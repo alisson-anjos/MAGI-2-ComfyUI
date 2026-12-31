@@ -3,8 +3,10 @@
 Nothing is removed from the model and nothing is converted. While a video is made, the neurons that work more in the
 style get more strength and the others less, only for the picture (sound and text stay as they are).
 
-A file keeps one of five levels per neuron, always in the order of the original MAGI-2. Most quantizations keep that
-order. The per-expert EntroPacks move whole experts to other places: ``expert_order`` says where they went.
+A file keeps one of five levels per neuron, always in the order of the original MAGI-2. A model may keep its experts in
+another order, or have fewer of them: ``expert_order`` finds out which is which.
+
+A model format needs one thing: call ``rows`` of the profile with the hidden values, between the two matrices of an expert.
 """
 
 from __future__ import annotations
@@ -20,34 +22,67 @@ FORMAT = "magi2_experts_profile_v1"
 LEVELS = 5
 STEP = 1.5  # between two levels, in the logarithm of (work in the style / work in the other one)
 ROWS = 16384  # tokens at a time: little memory on the card
-ORDER_FILE = Path(__file__).resolve().parent / "native" / "per_expert_order.safetensors"
+IDS_FILE = Path(__file__).resolve().parent / "native" / "expert_ids.safetensors"
+ROUTER = "moe_mlp.router.weight"
+ORIGINAL_EXPERTS = 256  # per head
+COLUMNS = 8  # of the router, enough to know an expert
 
 
-def expert_order(model_path: str | Path) -> Tensor | None:
-    """[layer - 2, head, place in this model] -> place in the original model, or None when nothing was moved."""
+def _router_weights(model_path: str | Path):
+    """{layer: a function that reads some columns of the router [heads * experts, columns]} of any MAGI-2 model."""
     from safetensors import safe_open
 
     path = Path(model_path)
+    index = path / "model.safetensors.index.json"
     if path.is_file():
-        with safe_open(str(path), framework="pt") as f:
-            meta = f.metadata() or {}
-        find = lambda key: path  # noqa: E731
+        files = [path]
+    elif index.is_file():
+        files = sorted({path / name for key, name in json.loads(index.read_text())["weight_map"].items() if key.endswith(ROUTER)})
     else:
-        index = path / "model.safetensors.index.json"
-        if not index.is_file():
-            return None
-        index = json.loads(index.read_text())
-        meta, find = index.get("metadata", {}), lambda key: path / index["weight_map"][key]
-    if str(meta.get("per_expert_permuted", "")).lower() not in ("true", "1"):
+        files = sorted(path.glob("*.safetensors"))
+    found = {}
+    for file in files:
+        with safe_open(str(file), framework="pt") as f:
+            for key in f.keys():
+                if key.endswith(ROUTER) and "layers." in key:
+                    found[int(key.split("layers.")[1].split(".")[0])] = (file, key)
+
+    def read(li: int) -> Tensor:
+        file, key = found[li]
+        with safe_open(str(file), framework="pt") as f:
+            return f.get_tensor(key)[:, :COLUMNS].float()
+
+    return sorted(found), read
+
+
+def expert_order(model_path: str | Path) -> dict[int, Tensor] | None:
+    """{layer: [head, place in this model] -> place in the original model}, or None when every expert is where it was.
+
+    Every expert has its own row in the router, and no quantization changes it much. The rows of the original model are
+    in ``IDS_FILE``: the nearest one says which expert it is. So a model may keep its experts in any order."""
+    from safetensors.torch import load_file
+
+    ids = load_file(str(IDS_FILE))["ids"].float()  # [layer - 2, head, expert, columns]
+    layers, read = _router_weights(model_path)
+    if not layers:
+        raise ValueError(f"Experts profiles do not work with {Path(model_path).name}: it has no router of MAGI-2.")
+
+    def find(li: int) -> Tensor:
+        known = ids[li - 2]
+        rows = read(li).view(known.shape[0], -1, COLUMNS)
+        if rows.shape[1] == known.shape[1] and torch.allclose(rows, known, rtol=2e-3, atol=1e-6):
+            return torch.arange(known.shape[1]).expand(known.shape[0], -1)
+        places = torch.cdist(rows, known).argmin(-1)
+        if any(len(head.unique()) != len(head) for head in places):
+            raise ValueError(f"Experts profiles do not work with {Path(model_path).name}: its experts are not those of MAGI-2.")
+        return places
+
+    def moved(places: Tensor) -> bool:
+        return not torch.equal(places, torch.arange(ids.shape[2]).expand(ids.shape[1], -1))
+
+    if not any(moved(find(li)) for li in {layers[0], layers[len(layers) // 2], layers[-1]}):
         return None
-    with safe_open(str(ORDER_FILE), framework="pt") as f:
-        order, bias = f.get_tensor("order"), f.get_tensor("bias")
-    for li in (2, 20, 37):  # another order would strengthen the wrong neurons without any error
-        key = f"block.layers.{li}.mlp.moe_mlp.router.expert_bias"
-        with safe_open(str(find(key)), framework="pt") as f:
-            if not torch.equal(f.get_tensor(key).float().flatten(), bias[li - 2].flatten()):
-                raise ValueError(f"{path.name} has its experts in an order that this version of the nodes does not know. Update the nodes, or use another EntroPack.")
-    return order.long()
+    return {li: find(li) for li in layers}
 
 
 def pack_levels(levels: Tensor) -> Tensor:
@@ -110,16 +145,17 @@ class ExpertsProfile:
         return self.first_step <= step + 1 and (not self.last_step or step + 1 <= self.last_step)
 
     def begin_layer(self, li: int, device, num_experts: int, d_expert: int) -> None:
-        if (num_experts, d_expert) != self.shape[1:]:
+        places = None if self.order is None else self.order[li]
+        if (num_experts if places is None else self.shape[1], d_expert) != self.shape[1:]:
             raise ValueError(
-                f"The profile {self.path.name} is for a model with {self.shape[1]} experts of {self.shape[2]} neurons, "
-                f"this one has {num_experts} of {d_expert}. A model with parts removed cannot use it."
+                f"The profile {self.path.name} is for experts of {self.shape[2]} neurons, this model has {num_experts} experts of "
+                f"{d_expert}. A model with neurons removed cannot use it."
             )
         if f"levels.{li}" not in self.data:
             raise ValueError(f"The profile {self.path.name} has nothing for layer {li} of this model.")
         levels = unpack_levels(self.data[f"levels.{li}"], self.shape)
-        if self.order is not None:
-            levels = torch.stack([one[places] for one, places in zip(levels, self.order[li - 2])])
+        if places is not None:
+            levels = torch.stack([one[at] for one, at in zip(levels, places)])
         self._levels = levels.to(device)
         self._gains = torch.stack([gains(work, self.strength) for work in self.data[f"work.{li}"].to(device)])
 
@@ -129,11 +165,14 @@ class ExpertsProfile:
     def hidden(self, hid: Tensor, head: int, first: int, counts: list[int], tokens: Tensor, weights: Tensor, w_down: Tensor,
                pictures: int) -> None:
         """Changes ``hid`` [rows, neurons]. ``first`` is the first expert, rows are sorted by expert."""
-        table = self._gains[head][self._levels[head, first : first + len(counts)].long()].to(hid.dtype)
-        expert = experts_of(counts, hid.device)
+        self.rows(hid, head, experts_of(counts, hid.device) + first, tokens, pictures)
+
+    def rows(self, hid: Tensor, head: int, experts: Tensor, tokens: Tensor, pictures: int, **_) -> None:
+        """The same for rows in any order. ``experts``: the expert of every row."""
+        table = self._gains[head][self._levels[head].long()].to(hid.dtype)
         for lo in range(0, hid.shape[0], ROWS):
             part = slice(lo, lo + ROWS)
-            gain = table[expert[part]]
+            gain = table[experts[part]]
             gain.masked_fill_((tokens[part] >= pictures)[:, None], 1.0)
             hid[part] *= gain
 
@@ -176,21 +215,29 @@ class ProfileRecorder:
 
     def hidden(self, hid: Tensor, head: int, first: int, counts: list[int], tokens: Tensor, weights: Tensor, w_down: Tensor,
                pictures: int, group: Tensor | None = None) -> None:
+        self.rows(hid, head, experts_of(counts, hid.device) + first, tokens, pictures, weights=weights, group=group,
+                  down=lambda: (range(first, first + len(counts)), w_down))
+
+    def rows(self, hid: Tensor, head: int, experts: Tensor, tokens: Tensor, pictures: int, weights: Tensor, down,
+             group: Tensor) -> None:
+        """``down()``: some experts and their W_down [experts, d, neurons]. ``experts``: the expert of every row, one of those."""
         if head != self._head:
             self._put_away()
             self._head = head
-        expert = experts_of(counts, hid.device)
-        out = w_down.float().square().sum(1)  # [experts, neurons]: how much a neuron adds to the result
-        work = torch.zeros(2 * len(counts), hid.shape[1], device=hid.device)
+        some, w_down = down()
+        total = self._card.shape[0] // 2
+        some = torch.tensor(list(some), device=hid.device)
+        out = torch.zeros(total, hid.shape[1], device=hid.device)  # how much a neuron adds to the result
+        for lo in range(0, len(some), 32):
+            out[some[lo : lo + 32]] = w_down[lo : lo + 32].float().square().sum(1)
+        work = torch.zeros(2 * total, hid.shape[1], device=hid.device)
         for lo in range(0, hid.shape[0], ROWS):
             part = slice(lo, lo + ROWS)
             at = (tokens[part] < pictures).nonzero().flatten()
             if at.numel():
-                rows = group[tokens[part][at]] * len(counts) + expert[part][at]
+                rows = group[tokens[part][at]] * total + experts[part][at]
                 work.index_add_(0, rows, (hid[part][at].float() * weights[part][at, None]).square_())
-        experts = self._card.shape[0] // 2
-        for g in (0, 1):
-            self._card[g * experts + first : g * experts + first + len(counts)] += work[g * len(counts) : (g + 1) * len(counts)] * out
+        self._card += work * out.repeat(2, 1)
 
     def save(self, path: str | Path, info: dict) -> Path:
         from safetensors.torch import save_file
@@ -199,7 +246,10 @@ class ProfileRecorder:
         data, shape = {}, None
         for li, work in sorted(self.work.items()):
             if self.order is not None:  # back to the order of the original model
-                work = torch.stack([one[:, places.argsort()] for one, places in zip(work, self.order[li - 2])])
+                full = work.new_zeros(work.shape[0], 2, ORIGINAL_EXPERTS, work.shape[3])
+                for one, mine, places in zip(full, work, self.order[li]):
+                    one[:, places] = mine
+                work = full
             heads = [compare(both[1].to(device), both[0].to(device)) for both in work]
             data[f"levels.{li}"] = pack_levels(torch.stack([levels for levels, _ in heads]))
             data[f"work.{li}"] = torch.stack([share for _, share in heads]).cpu()
