@@ -30,7 +30,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
    | `anime.safetensors` | 2D anime with clean lines |
    | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
-   > **Known problem with `realism`:** at `strength` 1 in all steps it can damage fine texture. In our 15 second test, feathers, rock and clouds were smeared, and the same video without a profile was clean. If your prompt already asks for a realistic look, leave this profile off. We are testing a fix.
+   > **Known problem with `realism`:** at `strength` 1 in all steps it can damage fine texture. In our 15 second test, feathers, rock and clouds were smeared, and the same video without a profile was clean. If your prompt already asks for a realistic look, leave this profile off. Version 0.2.21 changes how a profile is applied to prevent this: neurons that have nothing to do with the style keep their strength. We are still comparing it in videos.
 
 2. Open [`t2v_experts_profile.json`](../examples/t2v_experts_profile.json).
 3. Choose your model in *Load Model*.
@@ -155,7 +155,7 @@ MAGI-2 has 147,456 *experts*, small networks that each know something. Every exp
 
 **Using a profile**
 
-The neurons with a high level get more strength and those with a low level get less. The total work of each group of experts stays the same, so the picture does not get too strong or too weak. Only the picture is changed, not the sound or the text.
+The neurons with a high level get more strength and those with a low level get less. Every point of the picture keeps the total energy it had, so it does not get too strong or too weak, also in scenes unlike the ones of the profile. Only the picture is changed, not the sound or the text.
 
 Think of a choir: you do not send anybody home, you ask some singers to sing louder and others softer.
 

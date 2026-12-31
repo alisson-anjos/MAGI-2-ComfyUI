@@ -26,13 +26,27 @@ def test_levels_survive_packing():
         assert torch.equal(sp.unpack_levels(sp.pack_levels(levels), levels.shape), levels)
 
 
-def test_strength_keeps_the_work_of_a_head():
-    work = torch.rand(sp.LEVELS)
+def test_neutral_neurons_keep_their_strength():
     for strength in (-2.0, 0.5, 1.0, 2.0):
-        gain = sp.gains(work, strength)
-        assert torch.isclose((work * gain.square()).sum(), work.sum())
+        gain = sp.gains(strength)
+        assert gain[sp.LEVELS // 2] == 1
         assert torch.equal(gain.sort(descending=strength < 0).values, gain)
-    assert torch.allclose(sp.gains(work, 0.0), torch.ones(sp.LEVELS))
+    assert torch.equal(sp.gains(0.0), torch.ones(sp.LEVELS))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_every_row_keeps_its_energy(dtype):
+    """Also in a scene unlike the ones the profile was made from: more or less energy damaged fine texture."""
+    hid = torch.randn(64, 512).to(dtype)
+    hid[0] = 0
+    levels = torch.full((64, 512), sp.LEVELS // 2)
+    levels[1:20] = sp.LEVELS - 1  # rows with only neurons of the style, with only neutral ones, and mixed
+    levels[40:] = torch.randint(0, sp.LEVELS, (24, 512))
+    new = sp.turn(hid, sp.gains(1.0)[levels].to(dtype))
+    torch.testing.assert_close(new.float().norm(dim=1), hid.float().norm(dim=1), rtol=5e-3, atol=0)
+    torch.testing.assert_close(new[:40], hid[:40], rtol=8e-3, atol=0)
+    assert torch.equal(new[20:40], hid[20:40])
+    assert not torch.allclose(new[40:].float(), hid[40:].float(), rtol=0.1)
 
 
 def test_only_the_picture_changes(tmp_path):

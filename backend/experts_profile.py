@@ -108,11 +108,20 @@ def compare(style: Tensor, base: Tensor) -> tuple[Tensor, Tensor]:
     return levels, torch.zeros(LEVELS, device=work.device).index_add_(0, levels.flatten().long(), work)
 
 
-def gains(work: Tensor, strength: float) -> Tensor:
-    """The strength of each level in one head. The work of the whole head stays the same."""
-    level = (torch.arange(LEVELS, device=work.device) - LEVELS // 2) * STEP
-    gain = (level * strength * 0.5).exp().clamp(0.35, 2.5)
-    return gain / ((work * gain.square()).sum() / work.sum().clamp_min(1e-30)).sqrt().clamp_min(1e-6)
+def gains(strength: float, device=None) -> Tensor:
+    """The strength of each level. Neurons that work the same in both looks keep theirs."""
+    level = (torch.arange(LEVELS, device=device) - LEVELS // 2) * STEP
+    return (level * strength * 0.5).exp().clamp(0.35, 2.5)
+
+
+def turn(hid: Tensor, gain: Tensor) -> Tensor:
+    """``hid`` [rows, neurons] with other strengths and the energy that every row had.
+
+    Without that, a scene unlike the ones of the profile gets up to 40 % more or less from the experts, which damages fine
+    texture. A row whose neurons all have the same gain does not change."""
+    old = hid.float()
+    new = old * gain.float()
+    return new.mul_(old.norm(dim=1, keepdim=True) / new.norm(dim=1, keepdim=True).clamp_min(1e-30)).to(hid.dtype)
 
 
 def experts_of(counts: list[int], device) -> Tensor:
@@ -169,7 +178,7 @@ class ExpertsProfile:
                 levels = torch.stack([one[at] for one, at in zip(levels, places)])
             self._ready[li] = levels
         self._levels = self._ready[li].to(device)
-        self._gains = torch.stack([gains(work, self.strength) for work in self.data[f"work.{li}"].to(device)])
+        self._gains = gains(self.strength, device)
 
     def end_layer(self) -> None:
         self._levels = self._gains = None
@@ -181,12 +190,12 @@ class ExpertsProfile:
 
     def rows(self, hid: Tensor, head: int, experts: Tensor, tokens: Tensor, pictures: int, **_) -> None:
         """The same for rows in any order. ``experts``: the expert of every row."""
-        table = self._gains[head][self._levels[head].long()].to(hid.dtype)
+        table = self._gains[self._levels[head].long()].to(hid.dtype)
         for lo in range(0, hid.shape[0], ROWS):
             part = slice(lo, lo + ROWS)
             gain = table[experts[part]]
             gain.masked_fill_((tokens[part] >= pictures)[:, None], 1.0)
-            hid[part] *= gain
+            hid[part] = turn(hid[part], gain)
 
 
 class ProfileRecorder:

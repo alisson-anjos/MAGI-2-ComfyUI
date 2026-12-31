@@ -17,7 +17,7 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
 **It finds which parts of the experts work more for each style, and turns them up.** The result is a 38 MB file that you can share. It is not a LoRA and not an embedding: your prompt and the model files stay the same.
 
 - **Use one:** run `python download_models.py --profiles` to get [`anime` and `realism`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2-profiles), then open [this workflow](examples/t2v_experts_profile.json)
-- **Known problem with `realism`:** at `strength` 1 in all steps it can damage fine texture. In our 15 second test, feathers, rock and clouds were smeared, and the same video without a profile was clean. If your prompt already asks for a realistic look, leave this profile off. We are testing a fix.
+- **Known problem with `realism`:** at `strength` 1 in all steps it can damage fine texture. In our 15 second test, feathers, rock and clouds were smeared, and the same video without a profile was clean. If your prompt already asks for a realistic look, leave this profile off. Version 0.2.21 changes how a profile is applied to prevent this: neurons that have nothing to do with the style keep their strength. We are still comparing it in videos.
 - **Make your own from words:** [this workflow](examples/create_experts_profile.json). It needs one calibration per style, which can take a while: 23 minutes on an RTX 5090 with EntroPack 3.4b, longer on a slower PC
 - **How it works:** [the guide](docs/EXPERTS_PROFILES.md)
 
