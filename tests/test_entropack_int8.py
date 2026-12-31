@@ -84,20 +84,16 @@ def test_perexpert_tiers_in_advisor_and_downloader(tmp_path):
         assert download_models._name_in_list(q, "sharded", "auto") == folder
 
 
-def test_int8_attention_exposed_in_samplers_and_cpu_guard():
+def test_mamad_attention_exposed_in_samplers_and_cpu_guard():
     mod = _load_pkg()
     for name in ("MAGI2Sampler", "MAGI2W4A8Sampler"):
         choices = mod.NODE_CLASS_MAPPINGS[name].INPUT_TYPES()["optional"]["attention_backend"][0]
-        assert "Mamad INT8" in choices
-        assert "INT8 Attention" in choices
-        assert "Kitchen Attention" in choices
+        assert "Mamad Attention" in choices
     sys.path.insert(0, str(ROOT))
     import torch
-    from backend import int8_attention, mamad_attention
+    from backend import mamad_attention
 
-    assert callable(int8_attention.attention)
     assert callable(mamad_attention.attention)
-    assert int8_attention.usable(torch.device("cpu")) is False
     assert mamad_attention.usable(torch.device("cpu")) is False
     for cubin in ("attn.cubin", "attn.sm86.cubin", "attn.sm80.cubin"):
         p = ROOT / "backend" / "mamad_attn" / cubin
