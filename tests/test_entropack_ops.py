@@ -149,6 +149,17 @@ def test_the_panel_tells_the_card_from_the_disk() -> None:
     assert "60%" in seen[-1]["tip"] and len(seen[-1]["sims"]) == 3
 
 
+def test_step_stats_with_a_reader_that_reports_other_things() -> None:
+    from types import SimpleNamespace
+
+    from backend.entropack_ops import EntroPackMagi2Wrapper
+
+    wrapper = EntroPackMagi2Wrapper.__new__(EntroPackMagi2Wrapper)
+    wrapper.reader = SimpleNamespace(stats=lambda: {"ram_hits": 7, "ssd_reads": 9, "picks": {"2.3b": 4}})
+    wrapper._stats_before = {"ram_hits": 5, "ssd_reads": 2, "picks": {"2.3b": 1}}
+    assert wrapper._step_stats() == {"disk_bytes": 0, "ram_hits": 2, "ssd_reads": 7}
+
+
 def test_time_left_follows_the_recent_steps() -> None:
     from backend.times import remaining
 

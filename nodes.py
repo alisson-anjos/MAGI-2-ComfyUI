@@ -1217,7 +1217,7 @@ class MAGI2Sampler:
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",
-                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache. mHC Cache approximates middle layers on alternate steps. EntroPack only, Euler or UniPC2 BH2, one clip, Grow off, no LoRA. Quality may change.",
+                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache. These three are for the W4A8, Ternary and 2-bit models; EntroPack runs them as Exact. mHC Cache approximates middle layers on alternate steps. EntroPack only, Euler or UniPC2 BH2, one clip, Grow off, no LoRA. Quality may change.",
                 }),
             },
             "optional": {

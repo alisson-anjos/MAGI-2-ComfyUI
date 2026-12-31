@@ -1347,7 +1347,8 @@ class EntroPackMagi2Wrapper:
 
     def _step_stats(self) -> dict[str, int]:
         """What was read since this step began."""
-        return {k: v - self._stats_before.get(k, 0) for k, v in self.reader.stats().items()}
+        now = {k: v - self._stats_before.get(k, 0) for k, v in self.reader.stats().items() if isinstance(v, int)}
+        return {"disk_bytes": 0, **now}
 
     def _add_layer_ssd(self, dt_ms: float, nbytes: int) -> None:
         self._layer_ssd_ms += dt_ms
