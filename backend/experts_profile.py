@@ -3,8 +3,8 @@
 Nothing is removed from the model and nothing is converted. While a video is made, the neurons that work more in the
 style get more strength and the others less, only for the picture (sound and text stay as they are).
 
-A file keeps one of five levels per neuron. The numbering of the neurons is the same in every quantization of the same
-MAGI-2, so a file made with one of them can be used with the others.
+A file keeps one of five levels per neuron, always in the order of the original MAGI-2. Most quantizations keep that
+order. The per-expert EntroPacks move whole experts to other places: ``expert_order`` says where they went.
 """
 
 from __future__ import annotations
@@ -20,6 +20,34 @@ FORMAT = "magi2_experts_profile_v1"
 LEVELS = 5
 STEP = 1.5  # between two levels, in the logarithm of (work in the style / work in the other one)
 ROWS = 16384  # tokens at a time: little memory on the card
+ORDER_FILE = Path(__file__).resolve().parent / "native" / "per_expert_order.safetensors"
+
+
+def expert_order(model_path: str | Path) -> Tensor | None:
+    """[layer - 2, head, place in this model] -> place in the original model, or None when nothing was moved."""
+    from safetensors import safe_open
+
+    path = Path(model_path)
+    if path.is_file():
+        with safe_open(str(path), framework="pt") as f:
+            meta = f.metadata() or {}
+        find = lambda key: path  # noqa: E731
+    else:
+        index = path / "model.safetensors.index.json"
+        if not index.is_file():
+            return None
+        index = json.loads(index.read_text())
+        meta, find = index.get("metadata", {}), lambda key: path / index["weight_map"][key]
+    if str(meta.get("per_expert_permuted", "")).lower() not in ("true", "1"):
+        return None
+    with safe_open(str(ORDER_FILE), framework="pt") as f:
+        order, bias = f.get_tensor("order"), f.get_tensor("bias")
+    for li in (2, 20, 37):  # another order would strengthen the wrong neurons without any error
+        key = f"block.layers.{li}.mlp.moe_mlp.router.expert_bias"
+        with safe_open(str(find(key)), framework="pt") as f:
+            if not torch.equal(f.get_tensor(key).float().flatten(), bias[li - 2].flatten()):
+                raise ValueError(f"{path.name} has its experts in an order that this version of the nodes does not know. Update the nodes, or use another EntroPack.")
+    return order.long()
 
 
 def pack_levels(levels: Tensor) -> Tensor:
@@ -60,19 +88,26 @@ def experts_of(counts: list[int], device) -> Tensor:
 class ExpertsProfile:
     """Gives the neurons of a profile more or less strength."""
 
-    def __init__(self, path: str | Path, strength: float) -> None:
+    order = None  # see ``expert_order``
+
+    def __init__(self, path: str | Path, strength: float, first_step: int = 1, last_step: int = 0) -> None:
         from safetensors import safe_open
 
         self.path, self.strength = Path(path), float(strength)
+        self.first_step, self.last_step = int(first_step), int(last_step)  # last 0 = to the end
         with safe_open(str(self.path), framework="pt") as f:
             meta = f.metadata() or {}
             if meta.get("format") != FORMAT:
                 raise ValueError(f"{self.path.name} is not a MAGI-2 experts profile.")
             self.info = json.loads(meta["info"])
             self.data = {key: f.get_tensor(key) for key in f.keys()}
-        self.label = f"{self.path.name}:{self.path.stat().st_mtime_ns}:{self.strength:g}"
+        self.label = f"{self.path.name}:{self.path.stat().st_mtime_ns}:{self.strength:g}:{self.first_step}-{self.last_step}"
         self.shape = tuple(self.info["shape"])  # heads, experts, neurons
         self._layer, self._levels, self._gains = None, None, None
+
+    def works_in(self, step: int) -> bool:
+        """``step`` counts from 0."""
+        return self.first_step <= step + 1 and (not self.last_step or step + 1 <= self.last_step)
 
     def begin_layer(self, li: int, device, num_experts: int, d_expert: int) -> None:
         if (num_experts, d_expert) != self.shape[1:]:
@@ -82,7 +117,10 @@ class ExpertsProfile:
             )
         if f"levels.{li}" not in self.data:
             raise ValueError(f"The profile {self.path.name} has nothing for layer {li} of this model.")
-        self._levels = unpack_levels(self.data[f"levels.{li}"], self.shape).to(device)
+        levels = unpack_levels(self.data[f"levels.{li}"], self.shape)
+        if self.order is not None:
+            levels = torch.stack([one[places] for one, places in zip(levels, self.order[li - 2])])
+        self._levels = levels.to(device)
         self._gains = torch.stack([gains(work, self.strength) for work in self.data[f"work.{li}"].to(device)])
 
     def end_layer(self) -> None:
@@ -102,6 +140,11 @@ class ExpertsProfile:
 
 class ProfileRecorder:
     """Measures the work of every neuron in two groups of clips, for the picture only. Changes nothing."""
+
+    order = None  # see ``expert_order``
+
+    def works_in(self, step: int) -> bool:
+        return True
 
     def __init__(self, groups: list[int]) -> None:
         self.groups = groups  # per clip: 1 = the style, 0 = the other one
@@ -155,6 +198,8 @@ class ProfileRecorder:
         device = "cuda" if torch.cuda.is_available() else "cpu"
         data, shape = {}, None
         for li, work in sorted(self.work.items()):
+            if self.order is not None:  # back to the order of the original model
+                work = torch.stack([one[:, places.argsort()] for one, places in zip(work, self.order[li - 2])])
             heads = [compare(both[1].to(device), both[0].to(device)) for both in work]
             data[f"levels.{li}"] = pack_levels(torch.stack([levels for levels, _ in heads]))
             data[f"work.{li}"] = torch.stack([share for _, share in heads]).cpu()

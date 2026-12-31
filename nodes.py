@@ -1025,7 +1025,7 @@ class MAGI2LoadModel:
                 }),
                 "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)"], {
                     "default": "BF16 (Exact)", "advanced": True,
-                    "tooltip": "EntroPack MoE compute precision. BF16 (Exact) keeps exact 16-bit MoE math; INT8 (Fast) uses Hadamard-256 INT8 Tensor Core kernels (RTX 40/50) for 5-8x faster MoE compute and lower VRAM on long/high-res videos. Falls back to BF16 automatically if unsupported.",
+                    "tooltip": "Only for EntroPack. How the experts are computed. BF16 (Exact) = 16 bit. INT8 (Fast) = experimental, RTX 40 and 50: this part took 15 % less time at 40,000 tokens and 33 % less at 115,000 on an RTX 5090, with a difference of about 1.3 %. It helps long and large videos most. Other cards use BF16.",
                 }),
             },
         }
@@ -2144,6 +2144,16 @@ class MAGI2UseExpertsProfile:
                     "tooltip": "How hard it pushes toward the style. 1 = normal, 0.5 = lighter, 1.5 to 2 = stronger. 0 = off, exactly the model without a profile. Below 0 = away from the style. If the picture looks strange, lower it.",
                 }),
             },
+            "optional": {
+                "first_step": ("INT", {
+                    "default": 1, "min": 1, "max": 64,
+                    "tooltip": "The profile starts at this step. 1 = from the beginning. The first steps decide most of the picture, so leave it at 1 for a clear style.",
+                }),
+                "last_step": ("INT", {
+                    "default": 0, "min": 0, "max": 64,
+                    "tooltip": "The profile stops after this step. 0 = use it in all steps. With 8 steps, 4 = only the first half: the other steps are a little faster.",
+                }),
+            },
         }
 
     @classmethod
@@ -2153,13 +2163,13 @@ class MAGI2UseExpertsProfile:
         except OSError:
             return ""
 
-    def use(self, model: dict, profile: str, strength: float = 1.0):
+    def use(self, model: dict, profile: str, strength: float = 1.0, first_step: int = 1, last_step: int = 0):
         if not float(strength):
             return (model,)
         from .backend.experts_profile import ExpertsProfile
 
         _only_entropack(model)
-        return ({**model, "experts_profile": ExpertsProfile(resolve_asset("experts_profile", profile), float(strength))},)
+        return ({**model, "experts_profile": ExpertsProfile(resolve_asset("experts_profile", profile), float(strength), first_step, last_step)},)
 
 
 class MAGI2CreateExpertsProfile:
@@ -2249,7 +2259,6 @@ _REGISTRY = [
     # Clean V2 workflow nodes
     (MAGI2HardwareAdvisor, "MAGI-2 · Hardware Advisor"),
     (MAGI2EntroPackBuilder, "MAGI-2 · EntroPack Builder"),
-    (MAGI2RoutingEmbedding, "MAGI-2 · Routing Embedding (Dynamic)"),
     (MAGI2Refiner, "MAGI-2 · Refiner"),
     (MAGI2LoadModel, "MAGI-2 · Load Model"),
     (MAGI2EmptyLatent, "MAGI-2 · Empty Latent"),

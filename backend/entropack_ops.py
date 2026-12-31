@@ -1011,11 +1011,13 @@ class EntroPackSlabReader:
         swiglu_fn,
         d_expert: int = 2048,
         profile=None,
+        profile_exact: bool = False,
     ) -> Tensor:
         """Execute all active routed MoE experts for layer ``li`` using contiguous slab streaming.
 
         Skips any slab that receives zero routed tokens in the current forward pass.
         ``profile(hidden, head, first expert, counts, tokens, weights, W_down)``: sees or changes the hidden values, see ``experts_profile``.
+        ``profile_exact``: stay in 16 bit, for a profile that is being made (it needs W_down).
         """
         S = x_heads[0].shape[0]
         lH = probs.shape[0]
@@ -1118,7 +1120,7 @@ class EntroPackSlabReader:
             bool(getattr(self, "_use_int8", False))
             and getattr(self, "_h16", None) is not None
             and getattr(self, "_build_tile_table", None) is not None
-            and profile is None
+            and not profile_exact
             and (D % 256 == 0)
             and (d_expert % 256 == 0)
             and (D % 128 == 0)
@@ -1176,6 +1178,8 @@ class EntroPackSlabReader:
                     if slab_tok_total <= _max_slab_toks:
                         tab, bm = self._build_tile_table(slab_counts, self.device)
                         hid = _i8e.hidden(x_i8, x_sc, slab_toks.int(), w_gu_i8, gu_sc, tab, bm)
+                        if profile is not None:
+                            profile(hid, head_start + h, first, slab_counts, slab_toks, slab_wts, None)
                         hid_i8, hid_sc = _i8e.round_rows(hid, self._h16)
                         del hid
                         slab_out = _i8e.output(hid_i8, hid_sc, w_dn_i8, dn_sc, tab, bm)
@@ -1203,6 +1207,8 @@ class EntroPackSlabReader:
                                     tab,
                                     bm,
                                 )
+                                if profile is not None:
+                                    profile(hid, head_start + h, first + e_off, slab_counts[e_off:e_end], c_toks, c_wts, None)
                                 hid_i8, hid_sc = _i8e.round_rows(hid, self._h16)
                                 del hid
                                 c_out = _i8e.output(
@@ -1541,7 +1547,7 @@ class EntroPackMagi2Wrapper:
                 if not active_heads:
                     return torch.zeros_like(x)
                 x_heads = [x[:, h].contiguous() for h in active_heads]
-                run = self._profiled if self.profile is not None else reader.run_layer_experts
+                run = self._profiled if self.profile is not None and self.profile.works_in(self._step_idx) else reader.run_layer_experts
                 return run(
                     li=li,
                     x_heads=x_heads,
@@ -1601,13 +1607,14 @@ class EntroPackMagi2Wrapper:
         from .experts_profile import picture_groups
 
         ctx, more = self._profile_ctx, {}
-        if hasattr(self.profile, "groups"):
+        making = hasattr(self.profile, "groups")
+        if making:
             more["group"] = picture_groups(ctx.sizes, getattr(ctx, "rows", None), self.profile.groups, self.device)
         self.profile.begin_layer(li, self.device, num_experts, d_expert)
         try:
             return self.reader.run_layer_experts(
                 li=li, x_heads=x_heads, num_experts=num_experts, d_expert=d_expert,
-                profile=lambda *args: self.profile.hidden(*args, pictures=ctx.sizes[0], **more), **rest)
+                profile=lambda *args: self.profile.hidden(*args, pictures=ctx.sizes[0], **more), profile_exact=making, **rest)
         finally:
             self.profile.end_layer()
 

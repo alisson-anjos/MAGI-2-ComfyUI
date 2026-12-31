@@ -226,6 +226,30 @@ The direct reader also cut the first step from 172 s to 63 s when the whole mode
 
 ---
 
+## Per-Expert EntroPack
+
+The `entropack_perexpert_*` models give more bits to the experts that do the most work and fewer to the rest. They need version **0.2.18** of these nodes or newer.
+
+| Model | Size | Download |
+| --- | ---: | --- |
+| `entropack_perexpert_1.8b_sharded` | 124 GB | `python download_models.py --quant entropack-pe-1.8b` |
+| `entropack_perexpert_2.2b_sharded` | 147 GB | `python download_models.py --quant entropack-pe-2.2b` |
+| `entropack_perexpert_3b_sharded` | 193 GB | `python download_models.py --quant entropack-pe-3b` |
+| `entropack_perexpert_3.4b_sharded` | 217 GB | `python download_models.py --quant entropack-pe-3.4b` |
+
+## INT8 Experts
+
+*Load Model* → `entropack_compute` → `INT8 (Fast)` computes the experts in 8 bit instead of 16. It is off by default and needs an RTX 40 or 50. Other cards use 16 bit.
+
+Measured on an RTX 5090 with the real weights of EntroPack 1.7b and real tokens, mean of layers 4, 20 and 36. The time includes unpacking the weights, but not the disk:
+
+| Tokens | 16 bit | INT8 | Difference in the result |
+| ---: | ---: | ---: | ---: |
+| 39,783 | 381 ms | 323 ms | 1.3% |
+| 115,459 (1280×720, 5 s, 25 fps) | 986 ms | 660 ms | 1.3% |
+
+This is only the part of the experts, not the whole video. The gain grows with the length and size of the video.
+
 ## Audit Notes from `entropack 0.1.10`
 1. `convrot.py` builds a dense `256×256` matrix and runs `torch.matmul` (`O(N·G²)`).
 2. `quantize_rows` runs 2 passes with fixed `BLOCK_K=1024` (wastes 50% on `W_gate_up` `K=512`).

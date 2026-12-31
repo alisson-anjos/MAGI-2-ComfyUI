@@ -396,7 +396,7 @@
       ],
       "size": [
         360,
-        130
+        150
       ],
       "flags": {},
       "order": 4,
@@ -424,7 +424,9 @@
       },
       "widgets_values": [
         "anime.safetensors",
-        1.0
+        1.0,
+        1,
+        0
       ]
     },
     {

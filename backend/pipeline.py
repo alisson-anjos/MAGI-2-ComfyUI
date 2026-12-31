@@ -1273,6 +1273,13 @@ def sample_latents(
     profile = model_bundle.get("experts_profile")
     if profile is not None and not _is_ep:
         raise ValueError("Experts profiles work with EntroPack models for now. Choose an EntroPack model in MAGI-2 · Load Model.")
+    if profile is not None:
+        from .entropack_dynamic import is_dynamic_entropack_dir
+        from .experts_profile import expert_order
+
+        if is_dynamic_entropack_dir(model_path):
+            raise ValueError("Experts profiles do not work with a folder that mixes several EntroPack sizes. Choose one EntroPack model.")
+        profile.order = expert_order(model_path)
     if _is_ep and cache_mode not in ("Off (Exact)", "mHC Cache"):
         print("[MAGI2-W4A8] Balanced, Fast and Turbo do not work with EntroPack models: this video is made in Exact mode", flush=True)
         cache_mode = "Off (Exact)"
