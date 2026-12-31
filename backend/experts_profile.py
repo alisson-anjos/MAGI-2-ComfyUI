@@ -123,8 +123,6 @@ def experts_of(counts: list[int], device) -> Tensor:
 class ExpertsProfile:
     """Gives the neurons of a profile more or less strength."""
 
-    order = None  # see ``expert_order``
-
     def __init__(self, path: str | Path, strength: float, first_step: int = 1, last_step: int = 0) -> None:
         from safetensors import safe_open
 
@@ -138,7 +136,19 @@ class ExpertsProfile:
             self.data = {key: f.get_tensor(key) for key in f.keys()}
         self.label = f"{self.path.name}:{self.path.stat().st_mtime_ns}:{self.strength:g}:{self.first_step}-{self.last_step}"
         self.shape = tuple(self.info["shape"])  # heads, experts, neurons
-        self._layer, self._levels, self._gains = None, None, None
+        self._levels = self._gains = None
+        self._ready: dict[int, Tensor] = {}  # the levels of every layer, in the order of this model
+        self._order = None
+
+    @property
+    def order(self) -> dict[int, Tensor] | None:
+        """See ``expert_order``."""
+        return self._order
+
+    @order.setter
+    def order(self, order: dict[int, Tensor] | None) -> None:
+        self._order = order
+        self._ready.clear()
 
     def works_in(self, step: int) -> bool:
         """``step`` counts from 0."""
@@ -153,10 +163,12 @@ class ExpertsProfile:
             )
         if f"levels.{li}" not in self.data:
             raise ValueError(f"The profile {self.path.name} has nothing for layer {li} of this model.")
-        levels = unpack_levels(self.data[f"levels.{li}"], self.shape)
-        if places is not None:
-            levels = torch.stack([one[at] for one, at in zip(levels, places)])
-        self._levels = levels.to(device)
+        if li not in self._ready:  # 300 MB of RAM for the whole model; unpacking again in every step costs more than using it
+            levels = unpack_levels(self.data[f"levels.{li}"], self.shape)
+            if places is not None:
+                levels = torch.stack([one[at] for one, at in zip(levels, places)])
+            self._ready[li] = levels
+        self._levels = self._ready[li].to(device)
         self._gains = torch.stack([gains(work, self.strength) for work in self.data[f"work.{li}"].to(device)])
 
     def end_layer(self) -> None:
