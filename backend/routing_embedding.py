@@ -121,34 +121,75 @@ def compute_modality_expert_masses(
 ) -> dict[str, list[np.ndarray]]:
     """Compute per-head ``[num_experts]`` squared routing masses split by modality token slices.
 
-    Accepts ``ids`` and ``probs`` of shape ``[S, lH, top_k]`` (numpy array or torch Tensor) and
-    ``modality_sizes`` (e.g. ``ctx.sizes = [n_vid, n_aud, n_txt]``). Returns ``{mod: [arr_256, ...]}``
-    aligned with ``active_heads`` ready to pass to ``RoutingContext.record_layer_experts``.
+    Expects ``ids`` and ``probs`` of shape ``[lH, S, top_k]`` (matching ``MultiHeadMoE._route``)
+    and ``modality_sizes`` (e.g. ``ctx.sizes = [n_vid, n_aud, n_txt]`` summing to ``S``).
+    When given PyTorch tensors, all ``scatter_add_`` reductions run vectorized on the tensor's
+    device (GPU) with a single tiny ``[n_mods, len(heads), num_experts]`` D2H transfer.
     """
-    ids_np = ids.detach().cpu().numpy() if hasattr(ids, "detach") else np.asarray(ids)
-    probs_np = probs.detach().float().cpu().numpy() if hasattr(probs, "detach") else np.asarray(probs, dtype=np.float32)
-    if ids_np.ndim != 3 or probs_np.shape != ids_np.shape:
-        raise ValueError(f"Expected ids/probs of matching shape [S, lH, top_k], got {ids_np.shape} vs {probs_np.shape}")
-    total_tok, local_h, _ = ids_np.shape
-    heads = list(range(local_h)) if active_heads is None else list(active_heads)
-    w_sq = probs_np.astype(np.float64) ** 2
+    if len(ids.shape) != 3 or tuple(probs.shape) != tuple(ids.shape):
+        raise ValueError(
+            f"Expected ids/probs of matching shape [lH, S, top_k], got {tuple(ids.shape)} vs {tuple(probs.shape)}"
+        )
+    local_h, total_tok, _ = (int(ids.shape[0]), int(ids.shape[1]), int(ids.shape[2]))
+    counts = [max(0, int(c)) for c in modality_sizes]
+    if sum(counts) != total_tok:
+        raise ValueError(
+            f"sum(modality_sizes)={sum(counts)} != S={total_tok} for [lH, S, top_k] shape {tuple(ids.shape)} "
+            "(check axis order: expected [lH, S, top_k], not [S, lH, top_k])"
+        )
+    heads = list(range(local_h)) if active_heads is None else [int(h) for h in active_heads]
+    for h in heads:
+        if not (0 <= h < local_h):
+            raise ValueError(f"active_heads index {h} out of range for lH={local_h}")
+    if not heads:
+        return {}
 
-    out: dict[str, list[np.ndarray]] = {}
+    slices: list[tuple[str, int, int]] = []
     off = 0
-    for idx, count in enumerate(modality_sizes):
-        n = max(0, int(count))
+    for idx, n in enumerate(counts):
         mod = modality_names[idx] if idx < len(modality_names) else f"mod_{idx}"
-        end = min(total_tok, off + n)
-        if end > off:
-            sl_ids = ids_np[off:end]
-            sl_w = w_sq[off:end]
-            per_head: list[np.ndarray] = []
-            for h in heads:
-                m = np.zeros(num_experts, dtype=np.float64)
-                np.add.at(m, sl_ids[:, h, :].reshape(-1), sl_w[:, h, :].reshape(-1))
-                per_head.append(m)
-            out[mod] = per_head
-        off = end
+        if n > 0:
+            slices.append((mod, off, off + n))
+        off += n
+    if not slices:
+        return {}
+
+    # Fast vectorized device-side path for torch.Tensor (runs on GPU without copying ~15M items to CPU)
+    if hasattr(ids, "scatter_add_") and hasattr(probs, "scatter_add_"):
+        import torch
+
+        with torch.no_grad():
+            if heads == list(range(local_h)):
+                h_ids = ids
+                h_probs = probs
+            else:
+                h_idx = torch.tensor(heads, dtype=torch.long, device=ids.device)
+                h_ids = ids.index_select(0, h_idx)
+                h_probs = probs.index_select(0, h_idx)
+            w_sq = h_probs.float().pow(2)
+            n_h = len(heads)
+            accs = []
+            for _mod, s0, s1 in slices:
+                sl_ids = h_ids[:, s0:s1, :].reshape(n_h, -1).to(dtype=torch.long)
+                sl_w = w_sq[:, s0:s1, :].reshape(n_h, -1)
+                acc = torch.zeros((n_h, int(num_experts)), dtype=torch.float32, device=w_sq.device)
+                acc.scatter_add_(1, sl_ids, sl_w)
+                accs.append(acc)
+            # Single tiny [n_mods, n_h, num_experts] D2H transfer
+            stacked = torch.stack(accs, dim=0).cpu().numpy().astype(np.float64, copy=False)
+        return {mod: [stacked[mi, hi] for hi in range(n_h)] for mi, (mod, _, _) in enumerate(slices)}
+
+    # Pure NumPy fallback (CPU tests / non-torch callers)
+    ids_np = np.asarray(ids)
+    w_sq_np = np.asarray(probs, dtype=np.float64) ** 2
+    out: dict[str, list[np.ndarray]] = {}
+    for mod, s0, s1 in slices:
+        per_head: list[np.ndarray] = []
+        for h in heads:
+            m = np.zeros(int(num_experts), dtype=np.float64)
+            np.add.at(m, ids_np[h, s0:s1, :].reshape(-1), w_sq_np[h, s0:s1, :].reshape(-1))
+            per_head.append(m)
+        out[mod] = per_head
     return out
 
 

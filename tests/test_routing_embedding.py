@@ -261,39 +261,60 @@ def test_pruned_slabs_never_read_or_cached(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_record_layer_experts_balances_video_audio_text_modalities(tmp_path: Path) -> None:
+    import pytest
     from backend.routing_embedding import compute_modality_expert_masses
 
-    # Extreme real-world imbalance: 115,200 video tokens vs 360 audio vs 439 text
-    # Use scaled equivalent counts (11520 vs 36 vs 44 = same 320:1 ratio) for fast CPU test
+    # Real MultiHeadMoE._route shape: [lH, S, top_k] (torch.Tensor path + numpy path)
+    # Extreme real-world imbalance: 115,200 video vs 360 audio vs 439 text (scaled 10x for fast CPU test)
     n_vid, n_aud, n_txt = 11520, 36, 44
     total = n_vid + n_aud + n_txt
-    ids = np.zeros((total, 1, 1), dtype=np.int64)
-    ids[n_vid : n_vid + n_aud, 0, 0] = 1        # audio routes to expert 1
-    ids[n_vid + n_aud :, 0, 0] = 2              # text routes to expert 2
-    probs = np.ones((total, 1, 1), dtype=np.float32)
+    lH, top_k = 4, 8
+    ids_t = torch.zeros((lH, total, top_k), dtype=torch.long)
+    # Video routes to expert 10 on head 0 and expert 20 on head 2
+    ids_t[0, :n_vid, :] = 10
+    ids_t[2, :n_vid, :] = 20
+    # Audio routes to expert 11 on head 0 and expert 21 on head 2
+    ids_t[0, n_vid : n_vid + n_aud, :] = 11
+    ids_t[2, n_vid : n_vid + n_aud, :] = 21
+    # Text routes to expert 12 on head 0 and expert 22 on head 2
+    ids_t[0, n_vid + n_aud :, :] = 12
+    ids_t[2, n_vid + n_aud :, :] = 22
+    probs_t = torch.full((lH, total, top_k), 0.125, dtype=torch.float32)
 
-    mod_masses = compute_modality_expert_masses(ids, probs, [n_vid, n_aud, n_txt], active_heads=[0])
-    assert set(mod_masses.keys()) == {"video", "audio", "text"}
+    # Swapped [S, lH, top_k] must fail loudly instead of silently miscounting!
+    with pytest.raises(ValueError, match="axis order"):
+        compute_modality_expert_masses(ids_t.transpose(0, 1), probs_t.transpose(0, 1), [n_vid, n_aud, n_txt])
+
+    mod_masses_t = compute_modality_expert_masses(ids_t, probs_t, [n_vid, n_aud, n_txt], active_heads=[0, 2])
+    mod_masses_np = compute_modality_expert_masses(
+        ids_t.numpy(), probs_t.numpy(), [n_vid, n_aud, n_txt], active_heads=[0, 2]
+    )
+    assert set(mod_masses_t.keys()) == {"video", "audio", "text"}
+    for mod in ("video", "audio", "text"):
+        for hi in range(2):
+            assert np.allclose(mod_masses_t[mod][hi], mod_masses_np[mod][hi], rtol=1e-5, atol=1e-5)
 
     emb_out = tmp_path / "balanced_modalities.safetensors"
     ctx = RoutingContext(mode="record", embedding_path=emb_out, style_name="balanced", prompts=["p1"])
     ctx.record_layer_experts(
         2,
         head_start=0,
-        active_heads=[0],
+        active_heads=[0, 2],
         expert_masses_by_head=None,
         num_slabs=64,
-        modality_masses_by_head=mod_masses,
+        modality_masses_by_head=mod_masses_t,
     )
     saved = ctx.flush_recording(chunk_experts=64, per_expert_permuted=False)
     assert saved is not None
     bank = RoutingEmbeddingBank.load(saved)
-    scores = bank.expert_scores["balanced"][0, 0]
-    # All three modalities must have equal normalized importance (~1/3 each), NOT 99.3% video!
-    assert abs(float(scores[0]) - 1.0 / 3.0) < 1e-4
-    assert abs(float(scores[1]) - 1.0 / 3.0) < 1e-4
-    assert abs(float(scores[2]) - 1.0 / 3.0) < 1e-4
-    assert float(scores[3:].sum()) < 1e-6
+    # Across the 2 active heads, each modality has equal normalized weight (1/3 total -> 1/6 per head)
+    s_h0 = bank.expert_scores["balanced"][0, 0]
+    s_h2 = bank.expert_scores["balanced"][0, 2]
+    for e in (10, 11, 12):
+        assert abs(float(s_h0[e]) - 1.0 / 6.0) < 1e-4
+    for e in (20, 21, 22):
+        assert abs(float(s_h2[e]) - 1.0 / 6.0) < 1e-4
+    assert abs(float(s_h0.sum() + s_h2.sum()) - 1.0) < 1e-4
 
 
 def test_prune_mask_rounds_down_and_reports_actual_for_chunk64(tmp_path: Path) -> None:
