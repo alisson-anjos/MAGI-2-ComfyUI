@@ -205,6 +205,9 @@ def _read_safetensors_header(path: Path) -> tuple[int, dict[str, Any], dict[str,
     return 8 + hdr_len, hdr, ep_meta
 
 
+LATER_STEPS = 3  # after the first step, look this many times further ahead: the disk then works while the card calculates
+
+
 class EntroPackSlabReader:
     """Low-overhead streaming reader & GPU decoder for ``magi2_entropack_v1``.
 
@@ -580,7 +583,9 @@ class EntroPackSlabReader:
             self._cursor = max(self._cursor, now + 1)
             # On the last pass, wrapping around would read slabs nobody will use.
             stop = now + len(self._order) if self.prefetch_next_step else (self._lap + 1) * len(self._order)
-            while len(self._inflight) < self.prefetch_ahead and self._cursor < stop:
+            # The first step also fills the memory, where a longer queue only made it slower.
+            ahead = self.prefetch_ahead * (LATER_STEPS if self._lap else 1)
+            while len(self._inflight) < ahead and self._cursor < stop:
                 nxt = self._order[self._cursor % len(self._order)]
                 if nxt not in self._ram_cache and nxt not in self._vram_cache and nxt not in self._inflight:
                     self._inflight[nxt] = self._io_pool.submit(self._load_slab, nxt)
@@ -607,10 +612,12 @@ class EntroPackSlabReader:
             for i, raw in enumerate(self._staging):
                 if raw.numel() >= size:
                     return self._staging.pop(i)
-            if self._staging_made >= self.prefetch_ahead + 6:
+            if self._staging_made >= self.prefetch_ahead * (LATER_STEPS if self._lap else 1) + 6:
                 return None
             self._staging_made += 1
-        return self._alloc_exact_pinned((max(size, max(self._size.values(), default=0) + 3 * 4096),), torch.uint8, pin_memory=True)
+        # As large as the largest slab of experts. The largest slab of all is 15 times larger and stays in RAM.
+        usual = max((n for key, n in self._size.items() if ".moe_mlp.W_" in key), default=0)
+        return self._alloc_exact_pinned((max(size, usual + 3 * 4096),), torch.uint8, pin_memory=True)
 
     def _recycle(self, blob: Tensor, event=None) -> None:
         """Give the buffer of a slab back, once the copy to the card marked by ``event`` is over."""

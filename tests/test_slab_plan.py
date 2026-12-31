@@ -38,6 +38,20 @@ def test_plan_spreads_the_disk_reads_and_fits():
     gaps = [b - a for a, b in zip(where, where[1:])]
     assert max(gaps) <= 6  # nowhere a long run without reading, nowhere everything at once
     assert not any(k in plan.disk for k in keys if "qkv" in k)
+    assert where[0] <= 6  # the ones on the card are not all at the beginning either
+    kept = [i for i, k in enumerate(keys) if k in plan.card]
+    assert max(b - a for a, b in zip(kept, kept[1:])) <= 24 and sum(size[k] for k in plan.card) >= card - 24
+
+
+def test_plan_fits_whatever_the_budgets():
+    keys = names(6, 40)
+    size = {k: (3 if "W_down" in k else 5) + i % 3 for i, k in enumerate(keys)}
+    fixed, whole = sum(size[k] for k in keys if "qkv" in k), sum(size.values())
+    for ram in range(fixed + 10, whole, 97):
+        for card in (0, 50, 333, 900, 5000):
+            plan = slab_plan.make(keys, size, ram, card)
+            assert sum(size[k] for k in plan.card) <= card and not plan.card & plan.disk
+            assert sum(size[k] for k in keys if k not in plan.card and k not in plan.disk) <= ram
 
 
 def test_reader_with_little_ram_reads_only_what_it_must(tmp_path, monkeypatch):

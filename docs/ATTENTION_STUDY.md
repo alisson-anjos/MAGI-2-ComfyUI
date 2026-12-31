@@ -183,6 +183,33 @@ One 30-second video (bike, 720x512), 20% with gates over the whole video: 338 s 
 
 One video at 896×512, 65 frames, 8 steps, EntroPack mix 160 GB, RTX 5090: the exact steps take 23 s and the four `Similar` steps about 19 s. At this size the weights and the experts take most of the time, so a faster attention helps less than in long videos.
 
+## Reading the experts from the disk
+
+EntroPack 1.7b (105 GB) on a PC with an RTX 5090 and 78 GB of RAM: 17 GB on the card, 30 GB in RAM, 58 GB read in every step. 640x352, 4 seconds, 6 steps with the DMD2 LoRA. The SSD gives 4.8 GB/s, and only 1.9 GB/s after some minutes of heavy reading, so it rested before every run.
+
+**What helped (0.2.10), without changing any calculation:**
+
+| | Step 1 | Later steps | Whole video | RAM |
+|---|---|---|---|---|
+| 0.2.9 | 40.6 s | 18.0 s | 135 s | 42 GB |
+| 0.2.10 | 39.5 s | 14.0 to 14.9 s | 116 s | 36 GB |
+
+- The experts that stay on the card were all from the first layers. The disk had nothing to do in the first fifth of a step, and the card waited later. They are now spread over the model: 17.8 to 16.0 s.
+- From the second step on, 48 slabs are read ahead instead of 16: together with the change above, 14.2 s. In the first step the longer queue was slower, so it stays at 16 there.
+- The buffers a slab passes through were as large as the largest slab of the model (430 MB) instead of the largest expert slab (29 MB). This took about 7 GB of RAM. The time of 0.2.9 in the table was measured with this already fixed.
+- With an instant disk (simulated) a step takes 11 s. That is the limit for anything that only changes the reading.
+
+**What did not help: reading single experts, and leaving out those of little weight.** The model file stays whole; experts are only left on the disk for a step.
+
+| Idea | Result |
+|---|---|
+| Read only the experts that some token asks for | 56 GB instead of 58 GB per step, as nearly every expert is asked for by some token. 21 s per step: many small reads also slow down Python |
+| Leave out experts with 2% of the picture's weight; their tokens take the next best expert in memory, sound and text stay exact | 46 GB per step, but still 18 s. With one seed the sign read "FRERCH BREAD" in both runs, and "FRESH BREAD" in both runs without the rule. One of the two also had an orange glow on the bread |
+| Swap picks under 20% of a token's weight | One letter of the sign was bent. Later runs without any swap also got the sign wrong, so this may be chance |
+| Move 30% of the weight or more | Blocky picture and ghost hands. At 49% the video is destroyed |
+
+The same video made twice differs by about 22.5 dB, so PSNR cannot show small damage here. These are few videos, and one PC with a fast SSD.
+
 ## Next
 
 - 30-second videos of two more scenes.
