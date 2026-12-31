@@ -6,11 +6,11 @@ Find your card, then your RAM. The nodes read both by themselves, so in most cas
 
 | Card | 32 GB of RAM | 64 GB | 128 GB | 256 GB |
 | --- | --- | --- | --- | --- |
-| **12 to 16 GB** (RTX 4070, 4080, 5080) | QTIP-1.5-Mix | QTIP-1.5-Mix | QTIP 2-bit | QTIP 2-bit |
-| **24 GB** (RTX 3090, 4090) | QTIP-1.5-Mix | QTIP 2-bit | QTIP 2-bit | QTIP 2-bit |
-| **32 GB** (RTX 5090) | QTIP-1.5-Mix | QTIP 2-bit | QTIP 2-bit | QTIP 2-bit or W4A8 |
+| **12 to 16 GB** (RTX 4070, 4080, 5080) | QTIP-1.5-Mix | QTIP-1.5-Mix or Per-Expert 1.8b | QTIP 2-bit or **Per-Expert 1.8b / 2.2b** | QTIP 2-bit or **Per-Expert 3b / 3.4b** |
+| **24 GB** (RTX 3090, 4090) | QTIP-1.5-Mix | QTIP 2-bit or Per-Expert 1.8b | QTIP 2-bit or **Per-Expert 1.8b / 2.2b** | **Per-Expert 3b / 3.4b** or QTIP 2-bit |
+| **32 GB** (RTX 5090) | QTIP-1.5-Mix | QTIP 2-bit or Per-Expert 1.8b | QTIP 2-bit or **Per-Expert 1.8b / 2.2b** | **Per-Expert 3.4b** (or W4A8 / QTIP 2-bit) |
 
-These are starting points; we tested the RTX 5090 most.
+These are starting points; we tested the RTX 4090 and RTX 5090 most. **QTIP** works out of the box with zero extra install; **EntroPack Per-Expert** (NVIDIA only, requires `python install_entropack.py` once) gives noticeably lower quantization error at the same size (and `Per-Expert 3.4b` beats `W4A8` in error while using ~39 GB less RAM/disk).
 
 Commands, in the folder `ComfyUI/custom_nodes/MAGI-2-ComfyUI`:
 
