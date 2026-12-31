@@ -254,7 +254,7 @@ class RoutingEmbeddingBank:
             "styles": styles,
             "has_canonical_experts": bool(self.expert_scores),
             "sample_counts": {s: int(self.sample_counts.get(s, 1)) for s in styles},
-            "sample_prompts": {s: self.sample_prompts.get(s, [])[-8:] for s in styles},
+            "sample_prompts": {s: self.sample_prompts.get(s, [])[-256:] for s in styles},
         }
         tmp = p.with_suffix(p.suffix + ".tmp")
         save_file(
@@ -317,10 +317,10 @@ class RoutingEmbeddingBank:
         if prompts:
             prev = self.sample_prompts.setdefault(style, [])
             for pr in prompts:
-                short = pr.strip()[:160]
-                if short and short not in prev:
-                    prev.append(short)
-            self.sample_prompts[style] = prev[-8:]
+                clean_p = pr.strip()
+                if clean_p and clean_p not in prev:
+                    prev.append(clean_p)
+            self.sample_prompts[style] = prev[-256:]
 
     def get_style(self, style_name: str = "") -> tuple[np.ndarray | None, np.ndarray | None, dict[str, float]]:
         """Directly select a recorded style without needing any text embedding."""
