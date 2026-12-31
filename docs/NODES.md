@@ -50,6 +50,10 @@ All of these are off until you turn them on. They are new, so compare them with 
 | *Load LoRA*, `first_step` and `last_step` | Uses the LoRA only in these steps |
 | *Load Model*, `keep_in_ram` | For several videos in a row with a QTIP version. The model stays in RAM after a video, and that RAM is not free for other programs |
 
+### Experts profiles
+
+*Create Experts Profile* makes a small style file from words, and *Use Experts Profile* pushes a video toward that style. For EntroPack models. See the [guide](EXPERTS_PROFILES.md).
+
 ### Refiner
 
 Open [`t2v_refiner.json`](../examples/t2v_refiner.json). It needs two downloads:

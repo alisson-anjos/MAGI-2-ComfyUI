@@ -4,9 +4,12 @@
 
 An experts profile is a small file that pushes MAGI-2 toward a style, such as anime. The model stays as it is: nothing is trained, converted or removed. You need no style word in the prompt.
 
-@@GRID1@@
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_scenes.mp4"><img src="../assets/samples/experts_profile_scenes.jpg" width="100%" alt="A sword fight, a fox, a fishing village and an old man cooking, each without and with the anime profile"></a>
+  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_scenes.mp4"><strong>Play the video</strong></a>
+</p>
 
-*Same prompt and same seed in each pair. No prompt mentions a style.*
+*Same prompt and same seed in each pair. No prompt mentions a style. EntroPack 3.4b, 1024×576, 8 steps. These clips come from our first test, which kept an exact value for every neuron; the shared file rounds it to five levels.*
 
 > **Experimental.** It works with **EntroPack** models. We tested it on EntroPack 3.4b with an RTX 5090. Tell us how it goes with other versions.
 
@@ -75,7 +78,16 @@ Tips for a good profile:
 
 ## Time and size
 
-@@NUMBERS@@
+Measured on an RTX 5090 with 78 GB of RAM and EntroPack 3.4b:
+
+| | |
+| --- | --- |
+| Make a profile, 4 scenes, 8 steps | about 20 minutes |
+| Clips it makes meanwhile | 8 clips of 1 second at 1280×720 |
+
+How many scenes? 4 were enough for the anime style in all 5 scenes we tried. We suggest 8 to 12 for a profile you want to share, but have not measured how much better it gets.
+
+A smaller EntroPack should make a profile faster, and the file should also work in a larger one, because the neurons have the same order in all of them. We are testing this now.
 
 ## How it works
 
@@ -114,7 +126,12 @@ Giving some neurons more strength to steer a model is a known idea from language
 
 ## More tests
 
-@@MORE@@
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><img src="../assets/samples/experts_profile_strength.jpg" width="100%" alt="The same scene without a profile, with the anime profile, away from anime, and with strong anime"></a>
+  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><strong>Play the video</strong></a>
+</p>
+
+*One prompt, one seed: no profile, anime at strength 1, strength −1 and strength 2. Whisper understood the spoken sentence in all four.*
 
 ## Something is wrong?
 
