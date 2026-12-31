@@ -2,7 +2,7 @@
   "1": {
     "class_type": "MAGI2LoadModel",
     "inputs": {
-      "model": "qtip_2bit_sharded",
+      "model": "entropack_1.7b_sharded",
       "ram_gb": 0.0,
       "vram_preset": "Auto (Detect GPU)",
       "vram_cache_gb": 0.0,

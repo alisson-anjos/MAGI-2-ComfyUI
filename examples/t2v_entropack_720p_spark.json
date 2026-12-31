@@ -94,7 +94,7 @@
         "Node name for S&R": "MAGI2LoadModel"
       },
       "widgets_values": [
-        "qtip_2bit_sharded",
+        "entropack_1.7b_sharded",
         0.0,
         "Auto (Detect GPU)",
         0.0,
