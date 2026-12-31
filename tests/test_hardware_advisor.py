@@ -91,6 +91,19 @@ def main() -> int:
                       "installed_models": ["qtip_2bit_sharded"]}, goal=goal)
         assert low["quant_key"] == "qtip2" and low["model_installed"]
 
+    # 5b. Per-Expert EntroPack auto-detection & INT8 (Fast) recommendation on RTX 40/50 vs BF16 on RTX 3090
+    rep50 = rec_fn(
+        {**base, "gpu_name": "RTX 5090", "vram_gb": 32.0, "ram_total_gb": 128.0, "installed_models": ["entropack_perexpert_2.2b_sharded"]},
+    )
+    assert rep50["quant_key"] == "entropack_perexpert_2.2b" and rep50["model_installed"]
+    assert rep50["attention_backend"] == "Mamad Attention"
+    assert rep50["entropack_compute"] == "INT8 (Fast)"
+    rep30 = rec_fn(
+        {**base, "gpu_name": "RTX 3090", "vram_gb": 24.0, "ram_total_gb": 128.0, "installed_models": ["entropack_perexpert_2.2b_sharded"]},
+    )
+    assert rep30["attention_backend"] == "Mamad Attention"
+    assert rep30["entropack_compute"] == "BF16 (Exact)"
+
     # 6. Direct node execution with overrides
     node = mod.NODE_CLASS_MAPPINGS["MAGI2HardwareAdvisor"]()
     swap, summary, tile_size, ram_gb, vram_cache_gb = node.advise(
