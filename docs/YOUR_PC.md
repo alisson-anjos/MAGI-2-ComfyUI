@@ -20,8 +20,12 @@ Commands, in the folder `ComfyUI/custom_nodes/MAGI-2-ComfyUI`:
 | QTIP-1.5-Mix, 105 GiB | `python download_models.py --quant qtip15` |
 | W4A8, 256 GiB | `python download_models.py --quant w4a8` |
 | Ternary, 115 GiB | `python download_models.py --quant lf-ternary` |
+| **EntroPack Per-Expert 1.8b**, 124 GB *(128 GB RAM)* | `python download_models.py --quant entropack-pe-1.8b` |
+| **EntroPack Per-Expert 2.2b**, 147 GB *(128–192 GB RAM)* | `python download_models.py --quant entropack-pe-2.2b` |
+| **EntroPack Per-Expert 3b**, 193 GB *(256 GB RAM)* | `python download_models.py --quant entropack-pe-3b` |
+| **EntroPack Per-Expert 3.4b**, 217 GB *(256 GB+ RAM, lowest error)* | `python download_models.py --quant entropack-pe-3.4b` |
 
-On a low-end PC, take QTIP-1.5-Mix. Ternary still works, but it is the larger download of the two and has less fine detail.
+On a low-end PC, take QTIP-1.5-Mix. Ternary still works, but it is the larger download of the two and has less fine detail. For **EntroPack** versions, run `python install_entropack.py` once first (NVIDIA cards only; never modifies `torch`), and on RTX 40/50 cards try `entropack_compute` → **`INT8 (Fast)`** in *Load Model*. See [docs/ENTROPACK.md](ENTROPACK.md#per-expert-entropack) for the full quality comparison.
 
 ## Why RAM matters
 
@@ -48,6 +52,18 @@ RTX 5090, 5 seconds at 12.5 frames per second, with sound. Reading a new prompt 
 | 1280×720 | 6, with the LoRA | QTIP 2-bit | 188 GB | 8 min 36 s |
 | 1280×720 | 8, with the LoRA | QTIP-1.5-Mix | 106 GB | 9 min 28 s |
 
+### With `Mamad Attention` (new default) + EntroPack `INT8 (Fast)`
+
+Measured on RTX 4090 and RTX 5090, 8 steps without a LoRA (`unipc2_bh2_logsnr`, `magi2_shifted`):
+
+| Card | Size | Version | Attention / MoE | Warm Step | Peak VRAM |
+| --- | --- | --- | --- | ---: | ---: |
+| RTX 4090 (24 GB) | 1024×576, 5 s @ 25 fps | Per-Expert 3.4b *(100 GB RAM cap)* | `Default` / `BF16` | `97.9 s` | `16.45 GiB` |
+| RTX 4090 (24 GB) | 1024×576, 5 s @ 25 fps | Per-Expert 3.4b *(100 GB RAM cap)* | **`Mamad Attention` / `INT8 (Fast)`** | **`59.7 s`** (`9m30s` cold) | `16.45 GiB` |
+| RTX 4090 (24 GB) | 1024×576, 5 s @ 25 fps | Per-Expert 3.4b *(100 GB RAM cap)* | **`Spark 30% (Kitchen)` / `INT8 (Fast)`** | **`52.6 s`** (`8m45s` cold) | `16.45 GiB` |
+| RTX 5090 (32 GB) | 1280×720, 15 s @ 12.5 fps | EntroPack 3.4b *(78 GB RAM)* | **`Mamad Attention` / `INT8 (Fast)`** | **`132.1 s`** (`~18.4 min` / 8 st) | `26.4 GiB` |
+| RTX 5090 (32 GB) | 1280×720, 15 s @ 12.5 fps | EntroPack 3.4b *(78 GB RAM)* | **`Spark 30% (Kitchen)` / `INT8 (Fast)`** | **`99.3 s`** (`~14.8 min` / 8 st) | `27.3 GiB` |
+
 ## Long videos at 1280×720
 
 A video that does not fit on the card keeps a part of its working memory in RAM. *Auto* does this by itself; the video stays the same, but every step takes longer.
@@ -60,7 +76,7 @@ A video that does not fit on the card keeps a part of its working memory in RAM.
 | LoRA | DMD2 v3, strength 1.0 |
 | Steps | 6, `euler`, `magi2_shifted` |
 | Shift | video 7, audio 3 |
-| `attention_backend` | `SageAttention`. With `Default`, a step takes almost twice as long |
+| `attention_backend` | `Mamad Attention` (new default: fast dense INT8 on RTX 30/40/50 & A100, zero extra installs) or `Spark` (30%, fastest on 10–20 s 720p clips). With `Default`, a step takes 2–3× as long |
 | `vram_preset`, `ram_gb` | *Auto*, `0` |
 | Size | 1280×720, 20 s, 12.5 fps |
 
@@ -78,9 +94,9 @@ A hard disk or a network drive is too slow.
 
 ## Windows
 
-PyTorch for Windows usually comes without FlashAttention. The nodes notice this and use another attention: the same result, with little memory, but slower. Nothing to set.
+PyTorch for Windows usually comes without FlashAttention. On NVIDIA RTX 30/40/50 cards, **`Mamad Attention`** (the default) runs its precompiled CUDA INT8 kernels natively on Windows — even without FlashAttention or Triton (using a built-in PyTorch GPU packer fallback). Older cards automatically fall back to memory-efficient PyTorch attention (same result, slower).
 
-Without Triton every step takes longer too. The console tells you if it is missing. Install it in the Python of your ComfyUI: `pip install triton-windows`. Read [its page](https://pypi.org/project/triton-windows/) first, because the version has to match your PyTorch.
+Without Triton every step takes longer too (especially for QTIP/EntroPack experts). The console tells you if it is missing. Install it in the Python of your ComfyUI: `pip install triton-windows`. Read [its page](https://pypi.org/project/triton-windows/) first, because the version has to match your PyTorch.
 
 ## AMD cards (experimental)
 
