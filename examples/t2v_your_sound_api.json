@@ -57,7 +57,7 @@
       ],
       "seed": 42,
       "steps": 16,
-      "sampler_name": "euler",
+      "sampler_name": "unipc2_bh2_logsnr",
       "scheduler": "magi2_shifted",
       "speed_mode": "Exact",
       "live_metrics": true,

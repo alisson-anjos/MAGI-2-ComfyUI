@@ -875,6 +875,7 @@ def _save_step_checkpoint(
     videos_cpu: list[torch.Tensor],
     audios_cpu: list[torch.Tensor],
     meta: dict,
+    solvers=(),
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -885,6 +886,8 @@ def _save_step_checkpoint(
         "audios": [a.detach().cpu().contiguous() for a in audios_cpu],
         "meta": dict(meta),
     }
+    if solvers:
+        payload["unipc"] = [solver.state for solver in solvers]
     torch.save(payload, str(tmp))
     os.replace(str(tmp), str(path))
 
@@ -895,6 +898,8 @@ def _load_step_checkpoint(
     batch_n: int,
     video_shape: tuple[int, ...],
     audio_shape: tuple[int, ...],
+    solvers=(),
+    device=None,
 ) -> tuple[int, list[torch.Tensor], list[torch.Tensor]] | None:
     if not path.is_file():
         return None
@@ -916,6 +921,13 @@ def _load_step_checkpoint(
             return None
         if any(tuple(a.shape) != tuple(audio_shape) for a in auds):
             return None
+        if solvers:
+            states = payload.get("unipc", [])
+            if len(states) != len(solvers):
+                return None
+            restored = [{k: v.to(device) if torch.is_tensor(v) else v for k, v in state.items()} for state in states]
+            for solver, state in zip(solvers, restored):
+                solver.state = state
         return step_done, vids, auds
     except Exception:
         return None
@@ -1184,6 +1196,12 @@ def sample_latents(
 
     sigmas_sched = build_video_sigmas(int(steps), scheduler=scheduler, video_shift=float(video_shift), sigmas_override=sigmas)
     eff_steps = max(1, int(sigmas_sched.numel()) - 1)
+    from . import unipc_rf
+    use_unipc = sampler is None and sampler_name == unipc_rf.NAME
+    if use_unipc:
+        if sigmas is not None or scheduler != "magi2_shifted":
+            raise ValueError("unipc2_bh2_logsnr uses its own grid. Select magi2_shifted and disconnect SIGMAS.")
+        sigmas_sched = unipc_rf.schedule(eff_steps, float(video_shift))
     use_official_euler = (
         sampler is None
         and sigmas is None
@@ -1193,10 +1211,22 @@ def sample_latents(
         and abs(float(audio_shift) - float(ec.audio_shift)) < 1e-6
     )
 
+    use_native = use_official_euler or use_unipc
     prompt_texts = list(cond.get("texts") or [cond["text"]])
     per_prompt_batch = max(1, int(batch_size))
     clip_prompt_idx = [u for u in range(len(prompt_texts)) for _ in range(per_prompt_batch)]
     batch_n = len(clip_prompt_idx)
+    solvers = [unipc_rf.UniPC2() for _ in range(2 * batch_n)] if use_unipc else []
+
+    def native_times():
+        if use_unipc:
+            from .samplers import coupled_audio_sigma
+            audio = [coupled_audio_sigma(float(v), video_shift, audio_shift)[0] for v in sigmas_sched]
+            return sigmas_sched, torch.tensor(audio, dtype=torch.float64)
+        from .native.sampling import _shift
+        times = lora_schedule(loras, eff_steps)
+        return _shift(times, float(video_shift)), _shift(times, float(audio_shift))
+
     if batch_n > 16:
         raise ValueError(
             f"Total batch size (num_prompts={len(prompt_texts)} x batch_size={per_prompt_batch} = {batch_n}) exceeds 16."
@@ -1449,8 +1479,8 @@ def sample_latents(
         step_grids = small_start.grids(grid, small_steps, eff_steps)
         small_count = sum(g != grid for g in step_grids)
     if small_count:
-        if not use_official_euler or batch_n > 1:
-            raise ValueError("Grow works with sampler_name euler, scheduler magi2_shifted, the default shifts, one prompt and batch_size 1.")
+        if not use_native or batch_n > 1:
+            raise ValueError("Grow works with euler or unipc2_bh2_logsnr, scheduler magi2_shifted, the default shifts, one prompt and batch_size 1.")
         save_resume_checkpoint = False
         for g in dict.fromkeys(step_grids):
             step_seqs[g] = clip_seqs[0] if g == grid else Sequence(
@@ -1561,7 +1591,7 @@ def sample_latents(
     refs_rows[0] = seq0.valid - seq0.V - seq0.A - prompt_texts[clip_prompt_idx[0]].shape[0]
     layout_token = layout.set((seq0.V, refs_rows[0]))
     ckpt_path: Path | None = None
-    if save_resume_checkpoint and (use_official_euler or (sampler is None and sigmas is None and sampler_name == "euler")):
+    if save_resume_checkpoint and use_native:
         ckpt_path = _make_checkpoint_path(
             model_path, width, height, seconds, fps, eff_steps, seed, batch_n,
             prompt_texts, first_frame, cache_mode, checkpoint_dir=checkpoint_dir,
@@ -1573,11 +1603,8 @@ def sample_latents(
     preview_out_dir: Path | None = Path(checkpoint_dir) if checkpoint_dir else (ckpt_path.parent if ckpt_path is not None else None)
     try:
         print(f"[MAGI2-W4A8] Attention: {attention_label}", flush=True)
-        if use_official_euler and batch_n == 1:
-            from .native.sampling import _shift
-
-            schedule = lora_schedule(loras, eff_steps)
-            video_ts, audio_ts = _shift(schedule, float(video_shift)), _shift(schedule, float(audio_shift))
+        if use_native and batch_n == 1:
+            video_ts, audio_ts = native_times()
             ff_dev = None if first_frame is None else first_frame.to(device)
 
             def _hold_single(x: torch.Tensor) -> torch.Tensor:
@@ -1592,7 +1619,7 @@ def sample_latents(
                 video_lat = sample_noise((1, ec.z_dim, *step_grids[0]), seed=int(seed), stream="base_video", device=device)[0]
             start_step = 0
             if ckpt_path is not None:
-                loaded = _load_step_checkpoint(ckpt_path, eff_steps, 1, tuple(video_lat.shape), tuple(audio_lat.shape))
+                loaded = _load_step_checkpoint(ckpt_path, eff_steps, 1, tuple(video_lat.shape), tuple(audio_lat.shape), solvers, device)
                 if loaded is not None:
                     start_step, l_vids, l_auds = loaded
                     video_lat = l_vids[0].to(device)
@@ -1630,10 +1657,18 @@ def sample_latents(
                     noise = sample_noise((1, ec.z_dim, *size), seed=int(seed), stream="base_video", device=device)[0]
                     video_lat = small_start.add_noise(clean, noise, float(video_ts[i + 1]))
                     del clean, noise
+                    if use_unipc:
+                        for solver in solvers:
+                            solver.reset()
+                elif use_unipc:
+                    video_lat = solvers[0].advance(video_lat, v_video, video_ts[i], video_ts[i + 1])
                 else:
                     video_lat = video_lat - v_video * (video_ts[i] - video_ts[i + 1]).to(video_lat.device)
                 video_lat = _hold_single(video_lat)
-                audio_lat = _hold_audio(audio_lat - v_audio * (audio_ts[i] - audio_ts[i + 1]).to(audio_lat.device))
+                if use_unipc:
+                    audio_lat = _hold_audio(solvers[1].advance(audio_lat, v_audio, audio_ts[i], audio_ts[i + 1]))
+                else:
+                    audio_lat = _hold_audio(audio_lat - v_audio * (audio_ts[i] - audio_ts[i + 1]).to(audio_lat.device))
                 print(f"[magi2] step {i + 1}/{eff_steps}", flush=True)
                 if ckpt_path is not None:
                     _save_step_checkpoint(
@@ -1642,12 +1677,13 @@ def sample_latents(
                         [video_lat],
                         [audio_lat],
                         {"steps": eff_steps, "batch_n": 1, "seed": int(seed), "width": int(width), "height": int(height)},
+                        solvers,
                     )
             if ckpt_path is not None:
                 ckpt_path.unlink(missing_ok=True)
             video_cpus = [video_lat.detach().cpu()]
             audio_cpus = [audio_lat.detach().cpu()]
-        elif not use_official_euler:
+        elif not use_native:
             # Native ComfyUI SAMPLER & SIGMAS path (supports batch_size=1..16 + multi-prompt + all samplers!)
             from .native.transformer import ForwardContext, TEXT
             from .native.sequence import sinusoidal_embedding_1d, tokens
@@ -1756,10 +1792,7 @@ def sample_latents(
         else:
             from .native.transformer import ForwardContext, TEXT
             from .native.sequence import sinusoidal_embedding_1d, tokens
-            from .native.sampling import _shift
-
-            schedule = lora_schedule(loras, int(steps))
-            video_ts, audio_ts = _shift(schedule, ec.shift), _shift(schedule, ec.audio_shift)
+            video_ts, audio_ts = native_times()
             ff_dev = None if first_frame is None else first_frame.to(device)
 
             def _hold(x: torch.Tensor) -> torch.Tensor:
@@ -1783,7 +1816,7 @@ def sample_latents(
             t_grid, h_grid, w_grid = clip_seqs[0].grid
             start_step = 0
             if ckpt_path is not None:
-                loaded = _load_step_checkpoint(ckpt_path, int(steps), batch_n, tuple(videos[0].shape), tuple(audios[0].shape))
+                loaded = _load_step_checkpoint(ckpt_path, int(steps), batch_n, tuple(videos[0].shape), tuple(audios[0].shape), solvers, device)
                 if loaded is not None:
                     start_step, l_vids, l_auds = loaded
                     videos = [v.to(device) for v in l_vids]
@@ -1835,7 +1868,7 @@ def sample_latents(
                 # Run ALL B clips through every layer loading each layer/head from SSD ONCE!
                 hiddens_cpu = _forward_clips(hiddens_cpu, ropes, ctxs)
 
-                # Post-adapter & Euler update per clip
+                # Post-adapter and native sampler update per clip
                 dv = (video_ts[i] - video_ts[i + 1]).to(device)
                 da = (audio_ts[i] - audio_ts[i + 1]).to(device)
                 want_preview = int(preview_step) > 0 and (
@@ -1853,8 +1886,12 @@ def sample_latents(
                         _film(i + 1, _hold(videos[b] - v_vel * video_ts[i].to(device)))
                     if want_preview:
                         x0_hats.append(_hold(videos[b] - v_vel * video_ts[i].to(device)).detach().cpu())
-                    videos[b] = _hold(videos[b] - v_vel * dv)
-                    audios[b] = _hold_audio(audios[b] - a_vel * da)
+                    if use_unipc:
+                        videos[b] = _hold(solvers[2 * b].advance(videos[b], v_vel, video_ts[i], video_ts[i + 1]))
+                        audios[b] = _hold_audio(solvers[2 * b + 1].advance(audios[b], a_vel, audio_ts[i], audio_ts[i + 1]))
+                    else:
+                        videos[b] = _hold(videos[b] - v_vel * dv)
+                        audios[b] = _hold_audio(audios[b] - a_vel * da)
                     del hid_b, out_b, v_vel, a_vel
                 del hiddens_cpu
                 if want_preview and x0_hats:
@@ -1886,6 +1923,7 @@ def sample_latents(
                         videos,
                         audios,
                         {"steps": int(steps), "batch_n": batch_n, "seed": int(seed), "width": int(width), "height": int(height)},
+                        solvers,
                     )
                 dt = time.time() - t_s
                 print(

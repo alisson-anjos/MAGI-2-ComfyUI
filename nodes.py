@@ -305,6 +305,7 @@ _CACHE_MODES = [
 ]
 
 _MAGI2_SAMPLERS = [
+    "unipc2_bh2_logsnr",
     "euler",
     "euler_ancestral",
     "heun",
@@ -373,7 +374,7 @@ class MAGI2W4A8Sampler:
                 "first_frame": ("MAGI2_FIRST_FRAME",),
                 "sampler_name": (_MAGI2_SAMPLERS, {
                     "default": "euler",
-                    "tooltip": "Sampling algorithm via ComfyUI's native sampler registry (ignored when a SAMPLER wire is connected).",
+                    "tooltip": "UniPC2 BH2 uses the paired LogSNR grid with magi2_shifted. A SAMPLER wire overrides this choice.",
                 }),
                 "scheduler": (_MAGI2_SCHEDULERS, {
                     "default": "magi2_shifted",
@@ -1210,7 +1211,7 @@ class MAGI2Sampler:
                 "latent_image": ("MAGI2_LATENT",),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
-                "sampler_name": (_MAGI2_SAMPLERS, {"default": "euler"}),
+                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_logsnr", "tooltip": "UniPC2 BH2 uses a paired video/audio LogSNR grid. Keep magi2_shifted and disconnect SIGMAS."}),
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",
@@ -1245,7 +1246,7 @@ class MAGI2Sampler:
                     "default": "Off",
                     "tooltip": "Experimental, for large or long videos. The video starts small, where the scene is decided, and grows to its full size: "
                                "much faster. 2 sizes = the first third of the steps at half size. 3 sizes = half, then 75 %, then full (best with 8 steps). "
-                               "Needs euler, magi2_shifted and Wan2.2_VAE.pth. For your own sizes use the Grow node.",
+                               "Needs euler or unipc2_bh2_logsnr, magi2_shifted and Wan2.2_VAE.pth. For your own sizes use the Grow node.",
                 }),
                 "show_simulations": ("BOOLEAN", {
                     "default": False, "advanced": True,

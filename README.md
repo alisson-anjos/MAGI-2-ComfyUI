@@ -43,6 +43,22 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 
 **3. Make a video.** Restart ComfyUI, drag [`t2v_clean.json`](examples/t2v_clean.json) onto it, write your prompt and press Run.
 
+### 8 steps without a DMD LoRA
+
+**You can generate video with audio in 8 steps using the base MAGI-2 model. No DMD or DMD2 LoRA is required.** Update [MAGI-2-ComfyUI](https://github.com/alisson-anjos/MAGI-2-ComfyUI), restart ComfyUI and open the [text-to-video workflow](https://github.com/alisson-anjos/MAGI-2-ComfyUI/blob/main/examples/t2v_clean.json). In **MAGI-2 · Sampler**, use these settings.
+
+| Setting | Value |
+| --- | --- |
+| `sampler_name` | `unipc2_bh2_logsnr` |
+| `scheduler` | `magi2_shifted` |
+| `steps` | `8` |
+| `video_shift` / `audio_shift` | `7` / `3` |
+| `speed_mode` / `grow` | `Exact` / `Off` |
+
+Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with a paired LogSNR schedule for video and audio. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
+
+We tested this setup on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
+
 Not sure about the settings? In *MAGI-2 · Hardware Advisor*, on the left of every workflow, press **Apply to MAGI-2 Nodes**. It fills in what fits your PC.
 
 ## Workflows

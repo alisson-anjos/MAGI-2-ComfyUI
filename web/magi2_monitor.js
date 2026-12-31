@@ -556,7 +556,13 @@ function createPanel(node) {
 
         ctx.font = "600 10px system-ui";
         ctx.fillStyle = C.soft;
-        ctx.fillText("SHIFTED EULER SCHEDULE", 10, c2Y + 13);
+        const uniPC = widgetValue(node, "sampler_name", "euler") === "unipc2_bh2_logsnr"
+            && !node.inputs?.some(input => input.name === "sampler" && input.link != null);
+        const baseTime = (i) => {
+            if (!uniPC || steps < 3 || i === 0 || i === steps) return 1 - i / steps;
+            return 1 / (1 + Math.pow(15, 2 * (i - 1) / (steps - 2) - 1));
+        };
+        ctx.fillText(uniPC ? "UNIPC2 BH2 LOGSNR" : "SHIFTED EULER SCHEDULE", 10, c2Y + 13);
         ctx.textAlign = "right";
         ctx.fillStyle = C.cyan;
         ctx.fillText(`● video s=${plan.vShift.toFixed(1)}`, W - 92, c2Y + 13);
@@ -583,9 +589,10 @@ function createPanel(node) {
             ctx.strokeStyle = color;
             ctx.lineWidth = 1.6;
             ctx.beginPath();
-            for (let k = 0; k <= 40; k++) {
-                const frac = k / 40;
-                const u = 1 - frac;
+            const segments = uniPC ? steps : 40;
+            for (let k = 0; k <= segments; k++) {
+                const frac = k / segments;
+                const u = uniPC ? baseTime(k) : 1 - frac;
                 const t = shiftCurve(u, shift);
                 const x = pX0 + frac * pW;
                 const y = pY0 + (1 - t) * pH;
@@ -596,7 +603,7 @@ function createPanel(node) {
 
             for (let s = 0; s <= steps; s++) {
                 const frac = s / steps;
-                const t = shiftCurve(1 - frac, shift);
+                const t = shiftCurve(baseTime(s), shift);
                 const x = pX0 + frac * pW;
                 const y = pY0 + (1 - t) * pH;
                 ctx.beginPath();

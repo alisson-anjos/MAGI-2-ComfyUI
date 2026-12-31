@@ -293,7 +293,7 @@
         42,
         "fixed",
         4,
-        "euler",
+        "unipc2_bh2_logsnr",
         "magi2_shifted",
         "Exact",
         true,
