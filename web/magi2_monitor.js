@@ -731,6 +731,7 @@ app.registerExtension({
             const toggle = data.name === "MAGI2Sampler" ? this.widgets?.find((w) => w.name === "live_metrics") : { value: true };
             const simToggle = this.widgets?.find((w) => w.name === "show_simulations");
             if (!toggle) return res;
+            const roomy = data.name === "MAGI2CreateExpertsProfile";  // long text fields: leave them room to read
 
             const panel = createPanel(this);
             const height = () => (toggle.value ? PANEL_HEIGHT + panel.filmHeight() + panel.simHeight() + panel.profileHeight() : 0);
@@ -747,7 +748,7 @@ app.registerExtension({
                 panel.showSim(Boolean(toggle.value && simToggle?.value));
                 domWidget.hidden = !toggle.value;
                 const size = this.computeSize();
-                this.setSize([Math.max(this.size?.[0] || 0, size[0], toggle.value ? 390 : 0), size[1]]);
+                this.setSize([Math.max(this.size?.[0] || 0, size[0], toggle.value ? 390 : 0), roomy ? Math.max(this.size?.[1] || 0, size[1] + 260) : size[1]]);
                 this.setDirtyCanvas?.(true, true);
             };
 
