@@ -10,6 +10,7 @@ from pathlib import Path
 DEFAULTS = {
     "model": "qtip_2bit_sharded",
     "progressive_experts": "Auto",
+    "routing_profile": "None (use embedding_path)",
     "text_encoder": "qwen3.5_27b_w4a8_int.safetensors",
     "video_decoder": "turbo_vae",
     "audio_decoder": "ear_vae",
@@ -51,13 +52,16 @@ def auto_progressive_bpw(experts_dir: Path) -> str:
 
 
 def register_comfy_folders() -> None:
-    """Register dedicated ``models/magi2`` folder inside ComfyUI without failing standalone."""
+    """Register dedicated ``models/magi2`` and ``models/magi2-profiles`` folders inside ComfyUI without failing standalone."""
     try:
         import folder_paths  # type: ignore
 
         magi2_dir = os.path.join(folder_paths.models_dir, "magi2")
         if "magi2" not in folder_paths.folder_names_and_paths:
             folder_paths.folder_names_and_paths["magi2"] = ([magi2_dir], folder_paths.supported_pt_extensions)
+        prof_dir = os.path.join(folder_paths.models_dir, "magi2-profiles")
+        if "magi2-profiles" not in folder_paths.folder_names_and_paths:
+            folder_paths.folder_names_and_paths["magi2-profiles"] = ([prof_dir], folder_paths.supported_pt_extensions)
     except Exception:
         pass
 
@@ -183,7 +187,10 @@ def _is_asset(kind: str, child: Path) -> bool:
     if kind == "model":
         if child.is_file() and child.suffix.lower() == ".safetensors" and "magi" in child.name.lower():
             ok = True
-        elif child.is_dir() and (child / "model.safetensors.index.json").is_file():
+        elif child.is_dir() and (
+            (child / "model.safetensors.index.json").is_file()
+            or (child / "entropack_dynamic.json").is_file()
+        ):
             ok = True
     elif kind == "text_encoder":
         if child.is_file() and child.suffix.lower() == ".safetensors" and "qwen" in child.name.lower():
@@ -205,6 +212,8 @@ def _is_asset(kind: str, child: Path) -> bool:
         ok = _is_lora_name(child.name) and child.is_file()
     elif kind == "progressive_experts":
         ok = is_progressive_experts_dir(child)
+    elif kind == "routing_profile":
+        ok = child.is_file() and child.suffix.lower() == ".safetensors"
     return ok
 
 
@@ -232,6 +241,7 @@ _FOUND_ONLY = {
     "audio_decoder": lambda n: "ear_vae" in n,
     "vae": lambda n: "wan2" in n,
     "lora": lambda n: True,
+    "routing_profile": lambda n: n.endswith(".safetensors"),
 }
 
 
@@ -240,6 +250,10 @@ def discover_models(kind: str) -> dict[str, Path]:
     result: dict[str, Path] = {}
     if kind in ("model", "progressive_experts"):
         roots = _folder_roots(("diffusion_models", "magi2"))
+    elif kind == "routing_profile":
+        prof_roots = _folder_roots(("magi2-profiles",))
+        magi_roots = _folder_roots(("magi2",))
+        roots = prof_roots + [r / "routing_profiles" for r in magi_roots]
     elif kind == "text_encoder":
         roots = _folder_roots(("text_encoders", "clip", "magi2"))
     elif kind in ("video_decoder", "audio_decoder", "vae"):
@@ -251,7 +265,11 @@ def discover_models(kind: str) -> dict[str, Path]:
         raise KeyError(f"Unknown MAGI-2 asset kind: {kind}")
 
     registered = set(roots)
-    roots = list(dict.fromkeys([*roots, *((f / "loras" if kind == "lora" else f) for f in _found_folders())]))
+    if kind == "routing_profile":
+        extra = [f.parent / "magi2-profiles" for f in _found_folders()] + [f / "routing_profiles" for f in _found_folders()]
+        roots = list(dict.fromkeys([*roots, *extra]))
+    else:
+        roots = list(dict.fromkeys([*roots, *((f / "loras" if kind == "lora" else f) for f in _found_folders())]))
     for root in roots:
         if kind == "progressive_experts":
             try:
@@ -461,8 +479,11 @@ def find_tiny_decoder() -> Path | None:
 def is_valid_magi2_checkpoint(path: Path) -> bool:
     if path.is_file() and path.suffix.lower() == ".safetensors":
         return True
-    if path.is_file() and path.name.endswith(".index.json"):
+    if path.is_file() and (path.name.endswith(".index.json") or path.name == "entropack_dynamic.json"):
         return True
-    if path.is_dir() and (path / "model.safetensors.index.json").is_file():
+    if path.is_dir() and (
+        (path / "model.safetensors.index.json").is_file()
+        or (path / "entropack_dynamic.json").is_file()
+    ):
         return True
     return False

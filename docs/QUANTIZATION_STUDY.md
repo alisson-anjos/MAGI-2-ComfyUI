@@ -115,3 +115,18 @@ Measured directly on real `sand-ai/MAGI-2` BF16 experts (`E=64` per layer) using
 3. **Triple-buffered ping-pong streaming** (plug `EntroPackSlabReader` into `head_stream.py` to overlap `H2D(s+1)` with `decode+GEMM(s)`).
 4. **Active-expert tile skipping** (pass `active_mask` / per-expert tile offset table into `e8_decode_vector_packed32` to skip empty experts).
 5. **Fused decode-to-shared-memory `mma.sync` GEMM** (eliminates global VRAM round-trip for decoded slabs, big win on 8–12 GB GPUs).
+
+
+## 8. Per-Expert Permuted `Slab-32` (`rdo=2`) & Near-Lossless `8.0b` (Exp 8, RTX 5090)
+
+Offline per-head expert permutation (applying the exact same permutation $\pi_{L,h}$ to `router.weight`, `router.expert_bias`, `W_gate_up`, and `W_down` — verified `max_abs_diff = 0.000e+00`) groups high-impact experts into contiguous `chunk_experts = 32` slabs (`S0..S7`) with **zero runtime scatter/gather**:
+- Across `L2`, `L20`, and `L36`, **Slab `S0` alone** (`12.5%` of expert weights) concentrates **`90.8–94.4%`** of audio energy, **`62.0–63.8%`** of text energy, and **`41.8–69.3%`** of video energy.
+- Enabling `row_rdo_iterations = 2` on `W_gate_up` (`chunk=32`) cuts weight relative squared error by an extra **`-12.0% to -12.7%`** at **zero extra bytes** and full **`656–715 GB/s`** RTX 5090 decode speed (`~4 min` total encode per 464B tier on RTX 5090).
+- `chunk=32` achieves **`~96%`** of the theoretical `chunk=1` per-expert gain while running nearly **`2×`** faster in GPU decode than `chunk=16` (`606–715 GB/s` vs `339–555 GB/s` on RTX 5090).
+
+| Experimental Tier (`chunk` / non-MoE) | Est. Total Size | Slab Range (`gu rdo=2`) | Mean 36L Error vs Same-Size Uniform (V / A / T) | Notes |
+|---|---:|---:|---:|---|
+| **`entropack_perexpert_2.2b_sharded`** (`32` / `8.0b`) | **~148 GB** | `1.2b .. 5.0b` | **`0.551× / 0.130× / 0.353×`** | Same size as uniform `2.3b` (`149 GB`); `-87%` audio error, BF16-grade trunk |
+| **`entropack_perexpert_3b_sharded`** (`32` / `8.0b`) | **~194 GB** | `1.4b .. 5.0b` | **`0.553× / 0.134× / 0.349×`** | `S0 = 4.75b`; beats uniform `3.4b` (`213 GB`) and `W4A8` (`256 GB`) |
+| **`entropack_perexpert_3.4b_sharded`** (`32` / `8.0b`) | **~217 GB** | `1.6b .. 5.0b` | **`0.549× / 0.168× / 0.358×`** | `S0 = 5.0b`, `S1 = 4.06b`, `S7 = 2.19b`; INT8/FP8-grade quality |
+| **`entropack_8b_sharded`** (`64` / `8.0b`) | **~487 GB** | `8.0b` uniform | **`cos = 0.99998`** (`ht_l2 = 0.00651` on L20) | Near-lossless BF16 (`207 GB/s` decode on 5090) |

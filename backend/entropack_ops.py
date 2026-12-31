@@ -36,7 +36,7 @@ def _read_safetensors_meta_only(path: Path) -> dict[str, Any]:
 
 
 def is_entropack_dir(path: str | Path) -> bool:
-    """Return True if ``path`` is a ``magi2_entropack_v1`` sharded dir or single ``.safetensors`` file."""
+    """Return True if ``path`` is a ``magi2_entropack_v1`` sharded dir, dynamic manifest dir, or single ``.safetensors`` file."""
     p = Path(path)
     if p.is_file() and p.suffix == ".safetensors":
         try:
@@ -44,6 +44,10 @@ def is_entropack_dir(path: str | Path) -> bool:
             return meta.get("entropack_format") in ("magi2_entropack_v1", "magi2_entropack_v2")
         except Exception:
             return False
+    from .entropack_dynamic import is_dynamic_entropack_dir
+
+    if is_dynamic_entropack_dir(p):
+        return True
     idx = p / "model.safetensors.index.json"
     if not idx.is_file():
         return False
@@ -57,6 +61,7 @@ def is_entropack_dir(path: str | Path) -> bool:
 def _patch_entropack_device_caps() -> None:
     """Compat shim for PyTorch < 2.10 where _CudaDeviceProperties lacks max_threads_per_block."""
     try:
+        _restore_numpy_bool()
         from entropack.backends.cuda import device as ep_dev  # type: ignore
     except Exception:
         return
@@ -100,8 +105,18 @@ def _patch_entropack_device_caps() -> None:
     ep_dev.caps = _safe_caps
 
 
+def _restore_numpy_bool() -> None:
+    """CuPy cannot start when another custom node replaced ``numpy.bool`` with Python's own bool, as old fixes for
+    NumPy 1 do: NumPy then calls the type "bool8", a name it no longer knows."""
+    import numpy
+
+    if numpy.bool_ is not getattr(numpy, "bool", numpy.bool_) and numpy.lib.NumpyVersion(numpy.__version__) >= "2.0.0":
+        numpy.bool = numpy.bool_
+
+
 def _import_entropack():
     try:
+        _restore_numpy_bool()
         import entropack as ep  # type: ignore
 
         _patch_entropack_device_caps()
@@ -266,7 +281,7 @@ class EntroPackSlabReader:
         self.is_single_file = self.model_dir.is_file() and self.model_dir.suffix == ".safetensors"
 
         if self.is_single_file:
-            _, hdr, _ = _read_safetensors_header(self.model_dir)
+            _, hdr, single_ep_meta = _read_safetensors_header(self.model_dir)
             raw_meta = _read_safetensors_meta_only(self.model_dir)
             self.meta = {
                 "format": raw_meta.get("entropack_format", "magi2_entropack_v1"),
@@ -274,10 +289,13 @@ class EntroPackSlabReader:
                 "non_moe_bpp": float(raw_meta.get("non_moe_bpp", 6.0)),
                 "chunk_experts": int(raw_meta.get("chunk_experts", 64)),
                 "total_comp_bytes": self.model_dir.stat().st_size,
+                "mixed_bpp": str(raw_meta.get("mixed_bpp", "")).lower() in ("1", "true", "yes"),
+                "per_slab_bpp_mode": str(raw_meta.get("per_slab_bpp_mode", "")).lower() in ("1", "true", "yes"),
             }
             self.weight_map = {k: self.model_dir.name for k in hdr}
             self._base_dir = self.model_dir.parent
         else:
+            single_ep_meta = None
             idx_path = self.model_dir / "model.safetensors.index.json"
             idx_obj = json.loads(idx_path.read_text())
             self.meta = idx_obj.get("metadata", {})
@@ -290,7 +308,16 @@ class EntroPackSlabReader:
         self.non_moe_bpp: float = float(self.meta.get("non_moe_bpp", 6.0))
         raw_psb = self.meta.get("per_shard_bpp") or {}
         self.per_shard_bpp: dict[str, float] = {str(k): float(v) for k, v in raw_psb.items()}
-        self.is_mixed_bpp: bool = bool(self.meta.get("mixed_bpp", len(set(self.per_shard_bpp.values())) > 1))
+        raw_slab_bpp = self.meta.get("per_slab_bpp") or {}
+        self.per_slab_bpp: dict[str, float] = {str(k): float(v) for k, v in raw_slab_bpp.items()}
+        if single_ep_meta:
+            self._register_slab_bpps(single_ep_meta)
+        self.is_mixed_bpp: bool = bool(
+            self.meta.get("mixed_bpp")
+            or self.meta.get("per_slab_bpp_mode")
+            or len(set(self.per_shard_bpp.values())) > 1
+            or len(set(self.per_slab_bpp.values())) > 1
+        )
 
         self._ep = _import_entropack()
         self._moe_cfg = self._ep.EntroPackLossyConfig(target_bpp=self.target_bpp)
@@ -318,6 +345,8 @@ class EntroPackSlabReader:
         self.ram_hits: int = 0
         self.ssd_reads: int = 0
         self._telemetry_cb = None
+        self._routing_ctx = None
+        self._pruned_slabs: set[str] = set()
 
         # Background parallel pread pool & bounded in-flight prefetch futures
         self._io_pool: ThreadPoolExecutor | None = (
@@ -445,6 +474,15 @@ class EntroPackSlabReader:
         self._ep_meta_cache.clear()
         self._slot_primed = [False, False]
 
+    def _register_slab_bpps(self, ep_meta: dict[str, Any]) -> None:
+        """Record per-slab ``target_bpp`` entries from a shard's ``entropack_meta``."""
+        for logical_k, info in ep_meta.items():
+            if not isinstance(info, dict) or info.get("kind") not in ("moe_entropack", "linear_entropack"):
+                continue
+            for ci, cm in enumerate(info.get("chunks") or ()):
+                if isinstance(cm, dict) and cm.get("target_bpp") is not None:
+                    self.per_slab_bpp[f"{logical_k}.ep_slab_{ci:03d}"] = float(cm["target_bpp"])
+
     def _open_shard(self, shard_name: str) -> tuple[int, int, dict[str, Any], dict[str, Any]]:
         with self._lock:
             fd = self._fds.get(shard_name)
@@ -462,6 +500,7 @@ class EntroPackSlabReader:
                     data_start, hdr, ep_meta = _read_safetensors_header(path)
                     self._shard_hdr[shard_name] = (data_start, hdr)
                     self._shard_meta[shard_name] = ep_meta
+                    self._register_slab_bpps(ep_meta)
                 fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_BINARY", 0))
                 self._fds[shard_name] = fd
                 self._fd_locks[shard_name] = threading.Lock()
@@ -529,9 +568,10 @@ class EntroPackSlabReader:
         """Queue upcoming slabs, the next one first. When the queue is full the rest waits for the next call."""
         if self._io_pool is None or self.prefetch_ahead <= 0:
             return
+        pruned = getattr(self, "_pruned_slabs", ())
         with self._lock:
             for key in keys:
-                if key not in self.weight_map or key in self._ram_cache or key in self._vram_cache or key in self._inflight:
+                if key in pruned or key not in self.weight_map or key in self._ram_cache or key in self._vram_cache or key in self._inflight:
                     continue
                 if len(self._inflight) >= self.prefetch_ahead:
                     break
@@ -541,19 +581,34 @@ class EntroPackSlabReader:
         """Where the slabs live (see ``slab_plan``), made again when a budget changed."""
         from . import slab_plan
 
-        budgets = (self.ram_cache_bytes, self.vram_cache_bytes)
+        pruned = getattr(self, "_pruned_slabs", ())
+        budgets = (self.ram_cache_bytes, self.vram_cache_bytes, len(pruned))
         if self._plan_for != budgets:
-            if self._order is None:
-                order = slab_plan.reading_order(self.weight_map)
-                for key in order:
+            order = [k for k in slab_plan.reading_order(self.weight_map) if k not in pruned]
+            for key in order:
+                if key not in self._size:
                     start, end = self._open_shard(self.weight_map[key])[2][key]["data_offsets"]
                     self._size[key] = end - start
-                self._place = {key: i for i, key in enumerate(order)}
-                for key in order:
-                    self._first_of.setdefault(int(key.split(".")[2]), key)
-                self._order = order
-            self._plan = slab_plan.make(self._order, self._size, *budgets) if self._order else None
+            self._place = {key: i for i, key in enumerate(order)}
+            self._first_of = {}
+            for key in order:
+                self._first_of.setdefault(int(key.split(".")[2]), key)
+            self._order = order
+            self._plan = slab_plan.make(self._order, self._size, self.ram_cache_bytes, self.vram_cache_bytes) if self._order else None
             self._plan_for = budgets
+            if pruned:
+                skipped_gb = 0.0
+                for key in pruned:
+                    if key in self.weight_map:
+                        if key not in self._size:
+                            start, end = self._open_shard(self.weight_map[key])[2][key]["data_offsets"]
+                            self._size[key] = end - start
+                        skipped_gb += self._size[key] / 1024**3
+                print(
+                    f"[MAGI2-EntroPack] Dynamic pruning skipped {len(pruned)} slabs "
+                    f"({skipped_gb:.1f} GiB saved from RAM/VRAM/SSD this run!)",
+                    flush=True,
+                )
             if self._plan is not None:
                 gb = lambda keys: sum(self._size[k] for k in keys) / 1024**3  # noqa: E731
                 print(
@@ -822,12 +877,16 @@ class EntroPackSlabReader:
             return blob_gpu
 
     def _cfg_for_key(self, key: str, is_non_moe: bool = False) -> Any:
-        if is_non_moe:
-            return self._non_moe_cfg
-        shard = self.weight_map.get(key)
-        bpp = self.per_shard_bpp.get(shard) if shard is not None else None
+        bpp = self.per_slab_bpp.get(key)
         if bpp is None:
-            return self._moe_cfg
+            shard = self.weight_map.get(key)
+            if shard is not None and shard not in self._shard_meta:
+                self._open_shard(shard)
+                bpp = self.per_slab_bpp.get(key)
+            if bpp is None and not is_non_moe and shard is not None:
+                bpp = self.per_shard_bpp.get(shard)
+        if bpp is None:
+            return self._non_moe_cfg if is_non_moe else self._moe_cfg
         cfg = self._bpp_cfgs.get(bpp)
         if cfg is None:
             cfg = self._ep.EntroPackLossyConfig(target_bpp=bpp)
@@ -975,6 +1034,36 @@ class EntroPackSlabReader:
                     )
                 )
                 cur_tok += slab_tok_total
+
+        rctx = getattr(self, "_routing_ctx", None)
+        if rctx is not None and rctx.mode == "record" and active_jobs:
+            # Record both canonical per-expert [256] masses and slab masses (tiny CPU work, 0 GPU sync overhead)
+            exp_masses_heads = []
+            for pos, h in enumerate(active_heads):
+                w_sq = weights[h].pow(2)
+                c_list = counts_by_head[h]
+                csum = w_sq.cumsum(0)
+                m256 = []
+                off = 0
+                for n in c_list:
+                    if n:
+                        m256.append(float(csum[off + n - 1].item() - (csum[off - 1].item() if off > 0 else 0.0)))
+                        off += n
+                    else:
+                        m256.append(0.0)
+                exp_masses_heads.append(m256)
+            rec_map: dict[int, float] = {}
+            for gu_key, _, _, _, slab_wts, _ in active_jobs:
+                gs = int(gu_key.rsplit("_", 1)[1])
+                rec_map[gs] = float(slab_wts.pow(2).sum().item())
+            rctx.record_layer_experts(
+                li,
+                head_start=head_start,
+                active_heads=active_heads,
+                expert_masses_by_head=exp_masses_heads,
+                num_slabs=16 * slabs_per_head,
+                slab_masses=rec_map,
+            )
 
         use_pp = self._copy_stream is not None and len(active_jobs) >= 2
         staged: dict[int, tuple[tuple[bool, Tensor], tuple[bool, Tensor]]] = {}
@@ -1148,7 +1237,11 @@ class EntroPackMagi2Wrapper:
             f"cache limit {self.ram_cache_bytes / gib:.1f} GiB",
             flush=True,
         )
-        self.reader = EntroPackSlabReader(
+        from .entropack_dynamic import DynamicEntroPackSlabReader, is_dynamic_entropack_dir
+        from .routing_embedding import consume_routing_context
+
+        reader_cls = DynamicEntroPackSlabReader if is_dynamic_entropack_dir(model_dir) else EntroPackSlabReader
+        self.reader = reader_cls(
             model_dir=model_dir,
             device=self.device,
             ram_cache_bytes=self.ram_cache_bytes,
@@ -1158,6 +1251,30 @@ class EntroPackMagi2Wrapper:
             enable_ping_pong=(self.device.type == "cuda"),
             direct_io=direct_io,
         )
+        self._routing_ctx = consume_routing_context(model_dir)
+        if self._routing_ctx is not None:
+            self._routing_ctx.bind_to_model(model_dir, chunk_experts=int(self.reader.chunk_experts))
+            self.reader._routing_ctx = self._routing_ctx
+            if self._routing_ctx.pruned_slab_keys:
+                if hasattr(self.reader, "readers"):
+                    for child_r in self.reader.readers:
+                        child_r._pruned_slabs = set(self._routing_ctx.pruned_slab_keys)
+                else:
+                    self.reader._pruned_slabs = set(self._routing_ctx.pruned_slab_keys)
+            if self._routing_ctx.mode == "apply":
+                mw = ", ".join(f"{k}:{v*100:.0f}%" for k, v in sorted(self._routing_ctx.match_weights.items(), key=lambda x: -x[1])[:4]) or "live-only"
+                print(
+                    f"[MAGI2-RoutingEmb] Active profile ({mw}) | prior_strength={self._routing_ctx.prior_strength:.2f} | "
+                    f"prune_ratio={self._routing_ctx.prune_ratio:.0%} ({len(self._routing_ctx.pruned_slab_keys)} slabs skipped) | "
+                    f"target_avg_bpp={self._routing_ctx.target_avg_bpp or self.reader.target_bpp:.2f}",
+                    flush=True,
+                )
+            elif self._routing_ctx.mode == "record":
+                print(
+                    f"[MAGI2-RoutingEmb] Recording shareable profile for style '{self._routing_ctx.style_name}' "
+                    f"-> {self._routing_ctx.embedding_path}",
+                    flush=True,
+                )
         print(
             f"[MAGI2-EntroPack] Auto-plan ({self.hw.device_name}, sm_{self.hw.compute_capability[0]}{self.hw.compute_capability[1]}): "
             f"bpp={self.reader.target_bpp}{' (MIXED)' if self.reader.is_mixed_bpp else ''} (non_moe={self.reader.non_moe_bpp}, chunk={self.reader.chunk_experts}) | "
@@ -1319,6 +1436,33 @@ class EntroPackMagi2Wrapper:
                 ).to(x.dtype)
 
             moe._experts = _ep_experts
+            # Optional non-destructive dynamic inference pruning via shareable Routing Profile
+            if (
+                self._routing_ctx is not None
+                and self._routing_ctx.mode == "apply"
+                and self._routing_ctx.prune_mask is not None
+                and self._routing_ctx.prune_ratio > 0.0
+            ):
+                li_pos = int(li) - 2
+                if 0 <= li_pos < self._routing_ctx.prune_mask.shape[0]:
+                    keep_2d = torch.from_numpy(self._routing_ctx.prune_mask[li_pos]).to(self.device)  # [16, 256]
+                    orig_route = moe._route
+
+                    def _pruned_route(x: Tensor, _orig=orig_route, _keep=keep_2d, _moe=moe):
+                        import torch.nn.functional as _F
+
+                        lH, E = _moe.local_heads, _moe.num_experts
+                        rows = slice(_moe.head_start * E, (_moe.head_start + lH) * E)
+                        gate = _moe.router.weight[rows].view(lH, E, _moe.d_head).float()
+                        scores = torch.sigmoid(torch.einsum("shd,hed->hse", x.float(), gate))
+                        biased = scores + _moe.router.expert_bias[rows].view(lH, 1, E)
+                        mask = _keep[_moe.head_start : _moe.head_start + lH].unsqueeze(1)
+                        biased = biased.masked_fill(~mask, -1e9)
+                        ids = biased.topk(_moe.top_k, dim=-1).indices
+                        probs = _F.normalize(scores.gather(-1, ids), p=1, dim=-1, eps=1e-12) * _moe.route_scale
+                        return probs, ids
+
+                    moe._route = _pruned_route
 
     def _unload_layer(self, li: int) -> None:
         layer = self.model.block.layers[li]
@@ -1446,6 +1590,14 @@ class EntroPackMagi2Wrapper:
         self.token_chunk = max(256, int(tokens))
 
     def close(self) -> None:
+        if getattr(self, "_routing_ctx", None) is not None and self._routing_ctx.mode == "record":
+            try:
+                self._routing_ctx.flush_recording(
+                    chunk_experts=int(self.reader.chunk_experts),
+                    per_expert_permuted=bool(self.reader.meta.get("per_expert_permuted", False)),
+                )
+            except Exception as exc:
+                print(f"[MAGI2-RoutingEmb] Warning: failed to save routing embedding ({exc})", flush=True)
         if self.stream_cache is not None:
             self.stream_cache.clear()
         self._lora_map.clear()

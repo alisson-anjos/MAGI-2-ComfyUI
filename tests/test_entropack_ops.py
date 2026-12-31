@@ -456,3 +456,74 @@ def test_cache_budget_rechecked_on_every_run(tmp_path, monkeypatch):
         wrapper = run(free * gib, requested)
         assert wrapper.reader.ram_cache_bytes == expected * gib
         wrapper.close()
+
+
+def test_per_slab_bpp_from_shard_and_single_file_meta(tmp_path, monkeypatch):
+    import types
+    import torch
+    from safetensors.torch import save_file
+    import backend.entropack_ops as eo
+
+    gu_prefix = "block.layers.2.mlp.moe_mlp.W_gate_up"
+    ep_meta = {
+        gu_prefix: {
+            "kind": "moe_entropack",
+            "chunk_experts": 32,
+            "chunks": [
+                {"target_bpp": 4.0, "actual_bpp": 4.01},
+                {"target_bpp": 1.4, "actual_bpp": 1.42},
+            ],
+        }
+    }
+    tensors = {
+        f"{gu_prefix}.ep_slab_000": torch.arange(0, 256, dtype=torch.uint8),
+        f"{gu_prefix}.ep_slab_001": torch.arange(0, 128, dtype=torch.uint8),
+    }
+    shard = tmp_path / "model-00004-of-00041.safetensors"
+    save_file(tensors, str(shard), metadata={"entropack_meta": json.dumps(ep_meta)})
+    idx = tmp_path / "model.safetensors.index.json"
+    idx.write_text(
+        json.dumps(
+            {
+                "metadata": {
+                    "format": "magi2_entropack_v1",
+                    "target_bpp": 2.2,
+                    "non_moe_bpp": 6.0,
+                    "chunk_experts": 32,
+                    "per_slab_bpp_mode": True,
+                },
+                "weight_map": {k: shard.name for k in tensors},
+            }
+        )
+    )
+    monkeypatch.setattr(eo, "_import_entropack", lambda: types.SimpleNamespace(EntroPackLossyConfig=lambda **kw: kw))
+
+    r = eo.EntroPackSlabReader(tmp_path, device="cpu", ram_cache_bytes=0, pin_memory=False)
+    assert r.chunk_experts == 32
+    assert r.is_mixed_bpp is True
+    assert r._cfg_for_key(f"{gu_prefix}.ep_slab_000")["target_bpp"] == 4.0
+    assert r._cfg_for_key(f"{gu_prefix}.ep_slab_001")["target_bpp"] == 1.4
+    assert r._cfg_for_key("non_moe_key", is_non_moe=True)["target_bpp"] == 6.0
+    r.close()
+
+    # Single-file variant
+    sf = tmp_path / "magi2_entropack_perexpert_2.2b.safetensors"
+    save_file(
+        tensors,
+        str(sf),
+        metadata={
+            "entropack_format": "magi2_entropack_v1",
+            "target_bpp": "2.2",
+            "non_moe_bpp": "6.0",
+            "chunk_experts": "32",
+            "per_slab_bpp_mode": "true",
+            "entropack_meta": json.dumps(ep_meta),
+        },
+    )
+    r2 = eo.EntroPackSlabReader(sf, device="cpu", ram_cache_bytes=0, pin_memory=False)
+    assert r2.chunk_experts == 32
+    assert r2.is_mixed_bpp is True
+    assert r2._cfg_for_key(f"{gu_prefix}.ep_slab_000")["target_bpp"] == 4.0
+    assert r2._cfg_for_key(f"{gu_prefix}.ep_slab_001")["target_bpp"] == 1.4
+    r2.close()
+
