@@ -120,7 +120,9 @@
         0
       ],
       "profile": "anime.safetensors",
-      "strength": 1.0
+      "strength": 1.0,
+      "first_step": 1,
+      "last_step": 0
     }
   }
 }

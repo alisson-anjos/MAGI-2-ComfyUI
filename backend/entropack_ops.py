@@ -349,8 +349,6 @@ class EntroPackSlabReader:
         self.ssd_reads: int = 0
         self.disk_bytes: int = 0  # everything read from the disk, also ahead of time
         self._telemetry_cb = None
-        self._routing_ctx = None
-        self._pruned_slabs: set[str] = set()
 
         # Background parallel pread pool & bounded in-flight prefetch futures
         self._io_pool: ThreadPoolExecutor | None = (
@@ -591,10 +589,9 @@ class EntroPackSlabReader:
         """Queue upcoming slabs, the next one first. When the queue is full the rest waits for the next call."""
         if self._io_pool is None or self.prefetch_ahead <= 0:
             return
-        pruned = getattr(self, "_pruned_slabs", ())
         with self._lock:
             for key in keys:
-                if key in pruned or key not in self.weight_map or key in self._ram_cache or key in self._vram_cache or key in self._inflight:
+                if key not in self.weight_map or key in self._ram_cache or key in self._vram_cache or key in self._inflight:
                     continue
                 if len(self._inflight) >= self.prefetch_ahead:
                     break
@@ -604,34 +601,19 @@ class EntroPackSlabReader:
         """Where the slabs live (see ``slab_plan``), made again when a budget changed."""
         from . import slab_plan
 
-        pruned = getattr(self, "_pruned_slabs", ())
-        budgets = (self.ram_cache_bytes, self.vram_cache_bytes, len(pruned))
+        budgets = (self.ram_cache_bytes, self.vram_cache_bytes)
         if self._plan_for != budgets:
-            order = [k for k in slab_plan.reading_order(self.weight_map) if k not in pruned]
-            for key in order:
-                if key not in self._size:
+            if self._order is None:
+                order = slab_plan.reading_order(self.weight_map)
+                for key in order:
                     start, end = self._open_shard(self.weight_map[key])[2][key]["data_offsets"]
                     self._size[key] = end - start
-            self._place = {key: i for i, key in enumerate(order)}
-            self._first_of = {}
-            for key in order:
-                self._first_of.setdefault(int(key.split(".")[2]), key)
-            self._order = order
-            self._plan = slab_plan.make(self._order, self._size, self.ram_cache_bytes, self.vram_cache_bytes) if self._order else None
+                self._place = {key: i for i, key in enumerate(order)}
+                for key in order:
+                    self._first_of.setdefault(int(key.split(".")[2]), key)
+                self._order = order
+            self._plan = slab_plan.make(self._order, self._size, *budgets) if self._order else None
             self._plan_for = budgets
-            if pruned:
-                skipped_gb = 0.0
-                for key in pruned:
-                    if key in self.weight_map:
-                        if key not in self._size:
-                            start, end = self._open_shard(self.weight_map[key])[2][key]["data_offsets"]
-                            self._size[key] = end - start
-                        skipped_gb += self._size[key] / 1024**3
-                print(
-                    f"[MAGI2-EntroPack] Dynamic pruning skipped {len(pruned)} slabs "
-                    f"({skipped_gb:.1f} GiB saved from RAM/VRAM/SSD this run!)",
-                    flush=True,
-                )
             if self._plan is not None:
                 gb = lambda keys: sum(self._size[k] for k in keys) / 1024**3  # noqa: E731
                 print(
@@ -1011,11 +993,13 @@ class EntroPackSlabReader:
         swiglu_fn,
         d_expert: int = 2048,
         profile=None,
+        profile_exact: bool = False,
     ) -> Tensor:
         """Execute all active routed MoE experts for layer ``li`` using contiguous slab streaming.
 
         Skips any slab that receives zero routed tokens in the current forward pass.
         ``profile(hidden, head, first expert, counts, tokens, weights, W_down)``: sees or changes the hidden values, see ``experts_profile``.
+        ``profile_exact``: stay in 16 bit, for a profile that is being made (it needs W_down).
         """
         S = x_heads[0].shape[0]
         lH = probs.shape[0]
@@ -1065,36 +1049,6 @@ class EntroPackSlabReader:
                 )
                 cur_tok += slab_tok_total
 
-        rctx = getattr(self, "_routing_ctx", None)
-        if rctx is not None and rctx.mode == "record" and active_jobs:
-            # Record both canonical per-expert [256] masses and slab masses (tiny CPU work, 0 GPU sync overhead)
-            exp_masses_heads = []
-            for pos, h in enumerate(active_heads):
-                w_sq = weights[h].pow(2)
-                c_list = counts_by_head[h]
-                csum = w_sq.cumsum(0)
-                m256 = []
-                off = 0
-                for n in c_list:
-                    if n:
-                        m256.append(float(csum[off + n - 1].item() - (csum[off - 1].item() if off > 0 else 0.0)))
-                        off += n
-                    else:
-                        m256.append(0.0)
-                exp_masses_heads.append(m256)
-            rec_map: dict[int, float] = {}
-            for gu_key, _, _, _, slab_wts, _ in active_jobs:
-                gs = int(gu_key.rsplit("_", 1)[1])
-                rec_map[gs] = float(slab_wts.pow(2).sum().item())
-            rctx.record_layer_experts(
-                li,
-                head_start=head_start,
-                active_heads=active_heads,
-                expert_masses_by_head=exp_masses_heads,
-                num_slabs=16 * slabs_per_head,
-                slab_masses=rec_map,
-            )
-
         use_pp = self._copy_stream is not None and len(active_jobs) >= 2
         staged: dict[int, tuple[tuple[bool, Tensor], tuple[bool, Tensor]]] = {}
         compute_stream = torch.cuda.current_stream(self.device) if use_pp else None
@@ -1118,7 +1072,7 @@ class EntroPackSlabReader:
             bool(getattr(self, "_use_int8", False))
             and getattr(self, "_h16", None) is not None
             and getattr(self, "_build_tile_table", None) is not None
-            and profile is None
+            and not profile_exact
             and (D % 256 == 0)
             and (d_expert % 256 == 0)
             and (D % 128 == 0)
@@ -1176,6 +1130,8 @@ class EntroPackSlabReader:
                     if slab_tok_total <= _max_slab_toks:
                         tab, bm = self._build_tile_table(slab_counts, self.device)
                         hid = _i8e.hidden(x_i8, x_sc, slab_toks.int(), w_gu_i8, gu_sc, tab, bm)
+                        if profile is not None:
+                            profile(hid, head_start + h, first, slab_counts, slab_toks, slab_wts, None)
                         hid_i8, hid_sc = _i8e.round_rows(hid, self._h16)
                         del hid
                         slab_out = _i8e.output(hid_i8, hid_sc, w_dn_i8, dn_sc, tab, bm)
@@ -1203,6 +1159,8 @@ class EntroPackSlabReader:
                                     tab,
                                     bm,
                                 )
+                                if profile is not None:
+                                    profile(hid, head_start + h, first + e_off, slab_counts[e_off:e_end], c_toks, c_wts, None)
                                 hid_i8, hid_sc = _i8e.round_rows(hid, self._h16)
                                 del hid
                                 c_out = _i8e.output(
@@ -1349,7 +1307,6 @@ class EntroPackMagi2Wrapper:
             flush=True,
         )
         from .entropack_dynamic import DynamicEntroPackSlabReader, is_dynamic_entropack_dir
-        from .routing_embedding import consume_routing_context
 
         reader_cls = DynamicEntroPackSlabReader if is_dynamic_entropack_dir(model_dir) else EntroPackSlabReader
         self.reader = reader_cls(
@@ -1363,30 +1320,6 @@ class EntroPackMagi2Wrapper:
             direct_io=direct_io,
             entropack_compute=entropack_compute,
         )
-        self._routing_ctx = consume_routing_context(model_dir)
-        if self._routing_ctx is not None:
-            self._routing_ctx.bind_to_model(model_dir, chunk_experts=int(self.reader.chunk_experts))
-            self.reader._routing_ctx = self._routing_ctx
-            if self._routing_ctx.pruned_slab_keys:
-                if hasattr(self.reader, "readers"):
-                    for child_r in self.reader.readers:
-                        child_r._pruned_slabs = set(self._routing_ctx.pruned_slab_keys)
-                else:
-                    self.reader._pruned_slabs = set(self._routing_ctx.pruned_slab_keys)
-            if self._routing_ctx.mode == "apply":
-                mw = ", ".join(f"{k}:{v*100:.0f}%" for k, v in sorted(self._routing_ctx.match_weights.items(), key=lambda x: -x[1])[:4]) or "live-only"
-                print(
-                    f"[MAGI2-RoutingEmb] Active profile ({mw}) | prior_strength={self._routing_ctx.prior_strength:.2f} | "
-                    f"prune_ratio={self._routing_ctx.prune_ratio:.0%} ({len(self._routing_ctx.pruned_slab_keys)} slabs skipped) | "
-                    f"target_avg_bpp={self._routing_ctx.target_avg_bpp or self.reader.target_bpp:.2f}",
-                    flush=True,
-                )
-            elif self._routing_ctx.mode == "record":
-                print(
-                    f"[MAGI2-RoutingEmb] Recording shareable profile for style '{self._routing_ctx.style_name}' "
-                    f"-> {self._routing_ctx.embedding_path}",
-                    flush=True,
-                )
         compute_str = "INT8 (Fast)" if getattr(self.reader, "_use_int8", False) else "BF16 (Exact)"
         print(
             f"[MAGI2-EntroPack] Auto-plan ({self.hw.device_name}, sm_{self.hw.compute_capability[0]}{self.hw.compute_capability[1]}): "
@@ -1541,7 +1474,7 @@ class EntroPackMagi2Wrapper:
                 if not active_heads:
                     return torch.zeros_like(x)
                 x_heads = [x[:, h].contiguous() for h in active_heads]
-                run = self._profiled if self.profile is not None else reader.run_layer_experts
+                run = self._profiled if self.profile is not None and self.profile.works_in(self._step_idx) else reader.run_layer_experts
                 return run(
                     li=li,
                     x_heads=x_heads,
@@ -1556,33 +1489,6 @@ class EntroPackMagi2Wrapper:
                 ).to(x.dtype)
 
             moe._experts = _ep_experts
-            # Optional non-destructive dynamic inference pruning via shareable Routing Profile
-            if (
-                self._routing_ctx is not None
-                and self._routing_ctx.mode == "apply"
-                and self._routing_ctx.prune_mask is not None
-                and self._routing_ctx.prune_ratio > 0.0
-            ):
-                li_pos = int(li) - 2
-                if 0 <= li_pos < self._routing_ctx.prune_mask.shape[0]:
-                    keep_2d = torch.from_numpy(self._routing_ctx.prune_mask[li_pos]).to(self.device)  # [16, 256]
-                    orig_route = moe._route
-
-                    def _pruned_route(x: Tensor, _orig=orig_route, _keep=keep_2d, _moe=moe):
-                        import torch.nn.functional as _F
-
-                        lH, E = _moe.local_heads, _moe.num_experts
-                        rows = slice(_moe.head_start * E, (_moe.head_start + lH) * E)
-                        gate = _moe.router.weight[rows].view(lH, E, _moe.d_head).float()
-                        scores = torch.sigmoid(torch.einsum("shd,hed->hse", x.float(), gate))
-                        biased = scores + _moe.router.expert_bias[rows].view(lH, 1, E)
-                        mask = _keep[_moe.head_start : _moe.head_start + lH].unsqueeze(1)
-                        biased = biased.masked_fill(~mask, -1e9)
-                        ids = biased.topk(_moe.top_k, dim=-1).indices
-                        probs = _F.normalize(scores.gather(-1, ids), p=1, dim=-1, eps=1e-12) * _moe.route_scale
-                        return probs, ids
-
-                    moe._route = _pruned_route
 
     def _unload_layer(self, li: int) -> None:
         layer = self.model.block.layers[li]
@@ -1601,13 +1507,14 @@ class EntroPackMagi2Wrapper:
         from .experts_profile import picture_groups
 
         ctx, more = self._profile_ctx, {}
-        if hasattr(self.profile, "groups"):
+        making = hasattr(self.profile, "groups")
+        if making:
             more["group"] = picture_groups(ctx.sizes, getattr(ctx, "rows", None), self.profile.groups, self.device)
         self.profile.begin_layer(li, self.device, num_experts, d_expert)
         try:
             return self.reader.run_layer_experts(
                 li=li, x_heads=x_heads, num_experts=num_experts, d_expert=d_expert,
-                profile=lambda *args: self.profile.hidden(*args, pictures=ctx.sizes[0], **more), **rest)
+                profile=lambda *args: self.profile.hidden(*args, pictures=ctx.sizes[0], **more), profile_exact=making, **rest)
         finally:
             self.profile.end_layer()
 
@@ -1731,14 +1638,6 @@ class EntroPackMagi2Wrapper:
         self.token_chunk = max(256, int(tokens))
 
     def close(self) -> None:
-        if getattr(self, "_routing_ctx", None) is not None and self._routing_ctx.mode == "record":
-            try:
-                self._routing_ctx.flush_recording(
-                    chunk_experts=int(self.reader.chunk_experts),
-                    per_expert_permuted=bool(self.reader.meta.get("per_expert_permuted", False)),
-                )
-            except Exception as exc:
-                print(f"[MAGI2-RoutingEmb] Warning: failed to save routing embedding ({exc})", flush=True)
         if self.stream_cache is not None:
             self.stream_cache.clear()
         self._lora_map.clear()

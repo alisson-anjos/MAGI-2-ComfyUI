@@ -115,3 +115,82 @@ def test_the_list_shows_only_experts_profiles(monkeypatch, tmp_path):
     save_file({"a": torch.zeros(1)}, str(tmp_path / "other.safetensors"), metadata={"format": "magi2_routing_embedding_v2"})
     (tmp_path / "broken.safetensors").write_bytes(b"123")
     assert paths.choices_for("experts_profile") == ["x.safetensors"]
+
+
+def test_what_was_learned_is_told_after_every_layer():
+    recorder, told = sp.ProfileRecorder([0, 1]), []
+    recorder.on_layer = told.append
+    recorder.begin_layer(2, "cpu", EXPERTS, NEURONS, heads=HEADS)
+    hid = torch.ones(2, NEURONS)
+    hid[0, NEURONS // 2 :] = hid[1, : NEURONS // 2] = 0.05  # each clip uses its own half of the neurons
+    for head in range(HEADS):
+        recorder.hidden(hid, head, 0, [2] + [0] * (EXPERTS - 1), torch.tensor([0, 1]), torch.ones(2), torch.ones(EXPERTS, 4, NEURONS), pictures=2,
+                        group=torch.tensor([0, 1]))
+    recorder.end_layer()
+    assert told[0]["layer"] == 2 and told[0]["style"] > 0.4 and told[0]["other"] > 0.4
+
+
+def test_a_stopped_video_is_not_continued_with_another_style(tmp_path):
+    from backend import pipeline
+
+    def path(profile):
+        return pipeline._make_checkpoint_path(tmp_path, 640, 352, 1.0, 12.5, 8, 1, 1, [torch.zeros(2, 4)], None, "Off (Exact)",
+                                              checkpoint_dir=tmp_path, profile=profile)
+
+    file = recorded(tmp_path)
+    labels = ["", sp.ExpertsProfile(file, 1.0).label, sp.ExpertsProfile(file, 0.5).label]
+    assert len({path(label) for label in labels}) == 3
+    assert path(labels[1]) == path(sp.ExpertsProfile(file, 1.0).label)
+
+
+def per_expert_model(folder, bias):
+    import json
+
+    from safetensors.torch import save_file
+
+    keys = [f"block.layers.{li}.mlp.moe_mlp.router.expert_bias" for li in (2, 20, 37)]
+    save_file({key: bias[int(key.split(".")[2]) - 2].clone() for key in keys}, str(folder / "a.safetensors"))
+    index = {"metadata": {"per_expert_permuted": "True"}, "weight_map": {key: "a.safetensors" for key in keys}}
+    (folder / "model.safetensors.index.json").write_text(json.dumps(index))
+
+
+def test_the_order_of_a_per_expert_model(tmp_path):
+    from safetensors.torch import load_file
+
+    known = load_file(str(sp.ORDER_FILE))
+    per_expert_model(tmp_path, known["bias"])
+    order = sp.expert_order(tmp_path)
+    assert order.shape == (36, 16, 256)
+    assert torch.equal(order.sort(-1).values, torch.arange(256).expand(36, 16, 256))  # every expert once
+
+    other = tmp_path / "other"
+    other.mkdir()
+    per_expert_model(other, known["bias"].flip(-1))
+    with pytest.raises(ValueError, match="order"):
+        sp.expert_order(other)
+
+
+def test_a_profile_follows_experts_that_moved(tmp_path):
+    order = torch.stack([torch.randperm(EXPERTS) for _ in range(HEADS)])[None]
+    work = torch.rand(HEADS, 2, EXPERTS, NEURONS) + 0.01
+    files = []
+    for name, moved in (("original", None), ("moved", order)):
+        recorder = sp.ProfileRecorder([0, 1])
+        recorder.order = moved
+        recorder.work[2] = work if moved is None else torch.stack([one[:, places] for one, places in zip(work, order[0])])
+        files.append(recorder.save(tmp_path / f"{name}.safetensors", {}))
+    first, second = (sp.ExpertsProfile(file, 1.0) for file in files)
+    assert torch.equal(first.data["levels.2"], second.data["levels.2"])  # the same file from both models
+    first.begin_layer(2, "cpu", EXPERTS, NEURONS)
+    second.order = order
+    second.begin_layer(2, "cpu", EXPERTS, NEURONS)
+    for head in range(HEADS):
+        assert torch.equal(second._levels[head], first._levels[head][order[0, head]])
+
+
+def test_only_some_steps(tmp_path):
+    file = recorded(tmp_path)
+    assert all(sp.ExpertsProfile(file, 1.0).works_in(step) for step in range(50))
+    part = sp.ExpertsProfile(file, 1.0, first_step=2, last_step=4)
+    assert [part.works_in(step) for step in range(6)] == [False, True, True, True, False, False]
+    assert part.label != sp.ExpertsProfile(file, 1.0).label

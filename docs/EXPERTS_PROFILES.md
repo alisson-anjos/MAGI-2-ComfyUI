@@ -11,17 +11,23 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
 
 *Same prompt and same seed in each pair. No prompt mentions a style. EntroPack 3.4b, 1024×576, 8 steps. These clips come from our first test, which kept an exact value for every neuron; the shared file rounds it to five levels.*
 
-> **Experimental.** It works with **EntroPack** models. We tested it on EntroPack 3.4b with an RTX 5090. Tell us how it goes with other versions.
+> **Experimental.** It works with **EntroPack** models. We tested it on EntroPack 3.4b and 1.7b with an RTX 5090. Tell us how it goes with other versions.
 
 ## Use a profile
 
-1. Get the anime profile. In the folder of this node, run:
+1. Get the profiles. In the folder of this node, run:
 
    ```
    python download_models.py --profiles
    ```
 
-   Or download it from [Hugging Face](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2-profiles) and put it in `ComfyUI/models/magi2-profiles`.
+   Or download them from [Hugging Face](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2-profiles) and put them in `ComfyUI/models/magi2-profiles`.
+
+   | File | Style |
+   | --- | --- |
+   | `anime.safetensors` | 2D anime with clean lines |
+   | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
+
 2. Open [`t2v_experts_profile.json`](../examples/t2v_experts_profile.json).
 3. Choose your EntroPack model in *Load Model*.
 4. Press **R**, choose the profile in **MAGI-2 · Use Experts Profile**, and queue.
@@ -36,6 +42,21 @@ In your own workflow, put **Use Experts Profile** between *Load Model* and *Samp
 | `1.5` to `2` | Stronger, with more contrast |
 | below `0` | Away from the style |
 
+`first_step` and `last_step` choose the steps that use the profile. Leave them at 1 and 0 to use it in all steps.
+
+### One file for all EntroPack sizes
+
+You do not need one profile per model. This file was **made with EntroPack 3.4b and used with 1.7b**, at 1280×720:
+
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_other_model.mp4"><img src="../assets/samples/experts_profile_other_model.jpg" width="100%" alt="Four scenes with EntroPack 1.7b: without a profile above, with the anime profile below"></a>
+  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_other_model.mp4"><strong>Play the video</strong></a>
+</p>
+
+*Above without a profile, below with it. Same prompt and seed, 8 steps, the file you can download.*
+
+The **per-expert** EntroPacks (`entropack_perexpert_*`) keep the experts in another order. The nodes know that order and move the profile with it. We checked the order against the original model, but have not made a video with a profile on these models yet.
+
 ## Make your own profile
 
 1. Open [`create_experts_profile.json`](../examples/create_experts_profile.json) and choose your EntroPack model.
@@ -48,8 +69,8 @@ In your own workflow, put **Use Experts Profile** between *Load Model* and *Samp
    | `compare_with` | The look to move away from. Leave it as it is for most styles | `realistic live-action film…` |
    | `scenes` | What happens, **without words about style** | see below |
 
-3. Queue. When it ends, the file is in `ComfyUI/models/magi2-profiles`.
-4. **Look at the clips it made.** The second half shows your style. If they do not look like the style you want, describe it better and make the file again.
+3. Queue. The panel in the node shows the run, the step, the time left and a moving preview of the first scene in your style after every step. If the preview does not go in the right direction, cancel and describe the style better. When it ends, the file is in `ComfyUI/models/magi2-profiles`.
+4. **Look at the clips it made.** The first half shows your style. If they do not look like the style you want, describe it better and make the file again.
 5. Press **R** and choose the file in *Use Experts Profile*.
 
 You do this once per style. After that you only need the file, and you can share it.
@@ -82,12 +103,20 @@ Measured on an RTX 5090 with 78 GB of RAM and EntroPack 3.4b:
 
 | | |
 | --- | --- |
-| Make a profile, 4 scenes, 8 steps | about 20 minutes |
+| Make a profile, 4 scenes, 8 steps | 23 minutes |
+| Size of the file | 38 MB |
 | Clips it makes meanwhile | 8 clips of 1 second at 1280×720 |
 
 How many scenes? 4 were enough for the anime style in all 5 scenes we tried. We suggest 8 to 12 for a profile you want to share, but have not measured how much better it gets.
 
-A smaller EntroPack should make a profile faster, and the file should also work in a larger one, because the neurons have the same order in all of them. We are testing this now.
+Using a profile costs a little time in every step. Four clips of 1 second at 1280×720 with EntroPack 1.7b, on a rented RTX 5090:
+
+| | Each step, after the first | Whole run |
+| --- | --- | --- |
+| Without a profile | 39.7 s | 369 s |
+| With a profile | 42.6 s | 362 s |
+
+A step takes about 7% longer. The whole run was not longer here, because loading the model varies more than that.
 
 ## How it works
 
@@ -120,7 +149,8 @@ Giving some neurons more strength to steer a model is a known idea from language
 
 - **The scene changes too.** The framing, clothes and details are not the same as without the profile.
 - **The style is general.** It does not copy one artist or one film. Our anime profile sometimes looks more like a western cartoon.
-- **EntroPack only for now.** Other models stop with a clear message.
+- **EntroPack only for now.** Other models stop with a clear message, and so does a folder that mixes several EntroPack sizes.
+- **One profile at a time.** With two *Use Experts Profile* nodes in a row, the last one counts.
 - A model with experts or neurons removed (pruned) cannot use a profile.
 - Sampling with a profile takes a little longer, see [Time and size](#time-and-size).
 

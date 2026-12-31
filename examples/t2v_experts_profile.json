@@ -3,68 +3,6 @@
   "last_link_id": 11,
   "nodes": [
     {
-      "id": 9,
-      "type": "MAGI2HardwareAdvisor",
-      "title": "MAGI-2 · Hardware Advisor",
-      "pos": [
-        40,
-        60
-      ],
-      "size": [
-        400,
-        620
-      ],
-      "flags": {},
-      "order": 0,
-      "mode": 0,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "swap",
-          "type": "MAGI2_SWAP",
-          "links": null,
-          "slot_index": 0
-        },
-        {
-          "name": "summary",
-          "type": "STRING",
-          "links": null,
-          "slot_index": 1
-        },
-        {
-          "name": "tile_size",
-          "type": "INT",
-          "links": null,
-          "slot_index": 2
-        },
-        {
-          "name": "ram_gb",
-          "type": "FLOAT",
-          "links": null,
-          "slot_index": 3
-        },
-        {
-          "name": "vram_cache_gb",
-          "type": "FLOAT",
-          "links": null,
-          "slot_index": 4
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "MAGI2HardwareAdvisor"
-      },
-      "widgets_values": [
-        "Balanced (Recommended)",
-        "Auto (Recommend Best)",
-        0.0,
-        0.0,
-        0,
-        0,
-        0.0,
-        0.0
-      ]
-    },
-    {
       "id": 1,
       "type": "MAGI2LoadModel",
       "pos": [
@@ -458,7 +396,7 @@
       ],
       "size": [
         360,
-        130
+        150
       ],
       "flags": {},
       "order": 4,
@@ -486,29 +424,57 @@
       },
       "widgets_values": [
         "anime.safetensors",
-        1.0
+        1.0,
+        1,
+        0
       ]
     },
     {
       "id": 10,
       "type": "MarkdownNote",
       "pos": [
-        1350,
+        490,
         -370
       ],
       "size": [
-        420,
-        330
+        400,
+        360
       ],
       "flags": {},
       "order": 0,
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "How to use a profile",
+      "title": "1. How to use a profile",
       "properties": {},
+      "color": "#2a3a4a",
+      "bgcolor": "#1b2733",
       "widgets_values": [
-        "**1.** Run `python download_models.py --profiles` in the node folder, or make your own file with the *create* workflow. Then press **R**.\n\n**2.** Choose your **EntroPack** model in *Load Model*.\n\n**3.** Choose the profile and queue. The prompt needs no style word.\n\n`strength`: 1 is normal, 0.5 is lighter, 0 is off, below 0 moves away from the style.\n\nUse 1280×720 or larger with EntroPack 1.7b."
+        "**1.** Get the anime profile: run `python download_models.py --profiles` in the node folder. Or make your own with the *create_experts_profile* workflow. Then press **R**.\n\n**2.** Choose your **EntroPack** model in *Load Model*. Other models do not work with profiles yet.\n\n**3.** Choose the profile and queue. The prompt needs no style word.\n\nUse 1280×720 or larger with EntroPack 1.7b."
+      ]
+    },
+    {
+      "id": 11,
+      "type": "MarkdownNote",
+      "pos": [
+        920,
+        -370
+      ],
+      "size": [
+        400,
+        360
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "2. Strength",
+      "properties": {},
+      "color": "#2a3a4a",
+      "bgcolor": "#1b2733",
+      "widgets_values": [
+        "| `strength` | Result |\n| --- | --- |\n| 0 | off, the normal model |\n| 0.5 | a lighter push |\n| **1** | **normal, start here** |\n| 1.5 to 2 | stronger |\n| below 0 | away from the style |\n\nTo compare, make the video again with `strength` 0 and the same seed.\n\nThe scene changes a little too, not only the style."
       ]
     }
   ],

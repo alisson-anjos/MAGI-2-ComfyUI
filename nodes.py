@@ -1025,7 +1025,7 @@ class MAGI2LoadModel:
                 }),
                 "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)"], {
                     "default": "BF16 (Exact)", "advanced": True,
-                    "tooltip": "EntroPack MoE compute precision. BF16 (Exact) keeps exact 16-bit MoE math; INT8 (Fast) uses Hadamard-256 INT8 Tensor Core kernels (RTX 40/50) for 5-8x faster MoE compute and lower VRAM on long/high-res videos. Falls back to BF16 automatically if unsupported.",
+                    "tooltip": "Only for EntroPack. How the experts are computed. BF16 (Exact) = 16 bit. INT8 (Fast) = experimental, RTX 40 and 50: this part took 15 % less time at 40,000 tokens and 33 % less at 115,000 on an RTX 5090, with a difference of about 1.3 %. It helps long and large videos most. Other cards use BF16.",
                 }),
             },
         }
@@ -1883,227 +1883,6 @@ class MAGI2EntroPackBuilder:
         return (str(target), summary, round(plan.estimated_gb, 2), round(plan.effective_bpp, 3))
 
 
-class MAGI2RoutingEmbedding:
-    CATEGORY = "MAGI-2"
-    RETURN_TYPES = ("MAGI2_MODEL", "STRING")
-    RETURN_NAMES = ("model", "summary")
-    FUNCTION = "apply"
-    DESCRIPTION = (
-        "Record or apply prompt-conditioned Routing Embeddings (~100 KB .safetensors) for "
-        "EntroPack Per-Expert & Dynamic multi-tier models. In Record mode, run across prompts "
-        "(single or Prompt Batch) to save each style's Qwen3.5 embedding + 36-layer slab profile. "
-        "In Apply mode, matches any new prompt automatically to prefetch and promote hot slabs "
-        "to high-bit tiers (3.4b / 8b) while keeping cold slabs at low bits (1b)."
-    )
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "model": ("MAGI2_MODEL", {
-                    "tooltip": "Connect from MAGI-2 · Load Model (works with any EntroPack or Dynamic multi-tier folder).",
-                }),
-                "mode": ([
-                    "Apply Expert Profile (Pre-Select / Prune)",
-                    "Record / Update Expert Profile",
-                    "Build Dynamic Manifest",
-                ], {
-                    "default": "Apply Expert Profile (Pre-Select / Prune)",
-                    "tooltip": (
-                        "Apply = load a shareable ~580 KB expert profile to pre-select/prune experts on any quantization (no text embedding required!). "
-                        "Record = observe which of the 147,456 experts activate across your prompts (single or Prompt Batch) and save a shareable profile. "
-                        "Build Dynamic Manifest = auto-discover compatible chunk=32 tiers next to model and create entropack_dynamic.json."
-                    ),
-                }),
-                "profile": (choices_for("routing_profile"), {
-                    "tooltip": "Pick a shareable .safetensors expert profile dropped in ComfyUI/models/magi2-profiles/ (or leave None to use embedding_path).",
-                }),
-                "embedding_path": ("STRING", {
-                    "default": "magi2_realism_experts.safetensors",
-                    "tooltip": "Filename or path used when recording a new profile or overriding the dropdown (relative paths resolve inside ComfyUI/models/magi2-profiles/).",
-                }),
-                "style_name": ("STRING", {
-                    "default": "realism",
-                    "tooltip": "Profile name inside the file (e.g. realism, anime, dialogue). Set 'auto' with cond connected to auto-match across multi-style files.",
-                }),
-                "target_avg_bpp": ("FLOAT", {
-                    "default": 2.6,
-                    "min": 1.0,
-                    "max": 8.0,
-                    "step": 0.1,
-                    "tooltip": "Average bits/weight budget for dynamic per-step slab selection across tiers.",
-                }),
-            },
-            "optional": {
-                "prune_ratio": ("FLOAT", {
-                    "default": 0.0,
-                    "min": 0.0,
-                    "max": 0.6,
-                    "step": 0.05,
-                    "tooltip": (
-                        "Optional non-destructive dynamic inference pruning (0.0 = off). "
-                        "Masks the bottom X% coldest experts from the profile in the router so cold slabs are skipped without modifying weights on disk."
-                    ),
-                }),
-                "cond": ("MAGI2_COND", {
-                    "tooltip": "Optional: connect only if you want multi-style auto-matching by prompt or to store sample prompt metadata during Record.",
-                }),
-                "prior_strength": ("FLOAT", {
-                    "default": 0.35,
-                    "min": 0.0,
-                    "max": 1.0,
-                    "step": 0.05,
-                    "advanced": True,
-                    "tooltip": "Blend weight between prompt-matched Routing Embedding prior (1.0) and live per-step router mass (0.0).",
-                }),
-                "match_temperature": ("FLOAT", {
-                    "default": 0.15,
-                    "min": 0.01,
-                    "max": 2.0,
-                    "step": 0.01,
-                    "advanced": True,
-                    "tooltip": "Softmax temperature for cosine similarity matching across saved styles (lower = sharper match).",
-                }),
-                "dynamic_tiers": ("STRING", {
-                    "default": "Auto",
-                    "advanced": True,
-                    "tooltip": "Comma-separated EntroPack tier folders for Build Dynamic Manifest (or Auto to scan next to the loaded model).",
-                }),
-                "author": ("STRING", {
-                    "default": "",
-                    "advanced": True,
-                    "tooltip": "Optional creator credit stored inside the shareable .safetensors profile metadata.",
-                }),
-                "description": ("STRING", {
-                    "default": "",
-                    "advanced": True,
-                    "tooltip": "Optional notes describing the calibration prompts/domain stored in the shareable profile metadata.",
-                }),
-            },
-        }
-
-    def apply(
-        self,
-        model: dict,
-        mode: str,
-        profile: str = "None (use embedding_path)",
-        embedding_path: str = "magi2_realism_experts.safetensors",
-        style_name: str = "realism",
-        target_avg_bpp: float = 2.6,
-        prune_ratio: float = 0.0,
-        cond: dict | None = None,
-        prior_strength: float = 0.35,
-        match_temperature: float = 0.15,
-        dynamic_tiers: str = "Auto",
-        author: str = "",
-        description: str = "",
-    ):
-        from pathlib import Path
-
-        from .backend.paths import DEFAULTS, _folder_roots, discover_models
-        from .backend.routing_embedding import (
-            RoutingContext,
-            RoutingEmbeddingBank,
-            discover_compatible_dynamic_tiers,
-            extract_prompt_embedding,
-            set_routing_context,
-            write_dynamic_manifest,
-        )
-
-        out_model = dict(model)
-        model_path = Path(out_model["model_path"]).expanduser().resolve()
-
-        discovered = discover_models("routing_profile")
-        if profile and profile != DEFAULTS["routing_profile"] and profile in discovered and mode.startswith("Apply"):
-            emb_p = discovered[profile].resolve()
-        else:
-            emb_p = Path((embedding_path or "magi2_realism_experts.safetensors").strip()).expanduser()
-            if not emb_p.is_absolute():
-                prof_roots = _folder_roots(("magi2-profiles",))
-                base = prof_roots[0] if prof_roots else (model_path.parent.parent / "magi2-profiles")
-                emb_p = (base / emb_p).resolve()
-
-        if mode == "Build Dynamic Manifest":
-            tiers = discover_compatible_dynamic_tiers(model_path, explicit_tiers=dynamic_tiers)
-            dyn_dir = model_path.parent / "entropack_dynamic_auto"
-            built = write_dynamic_manifest(dyn_dir, tiers, target_avg_bpp=float(target_avg_bpp))
-            out_model["model_path"] = built
-            names = ", ".join(t.name for t in tiers)
-            summary = (
-                f"Dynamic EntroPack manifest ready: {built}\n"
-                f"Tiers ({len(tiers)}): {names}\n"
-                f"Target avg bpp: {float(target_avg_bpp):.2f}"
-            )
-            print(f"[MAGI2-RoutingEmb] {summary}", flush=True)
-            return (out_model, summary)
-
-        prompt_emb, prompts = extract_prompt_embedding(cond) if cond is not None else (None, [])
-
-        if mode in ("Record / Update Expert Profile", "Record / Update Style Embedding"):
-            ctx = RoutingContext(
-                mode="record",
-                embedding_path=emb_p,
-                style_name=style_name,
-                author=author,
-                description=description,
-                prompt_emb=prompt_emb,
-                prompts=prompts,
-                target_avg_bpp=float(target_avg_bpp),
-            )
-            set_routing_context(model_path, ctx)
-            summary = (
-                f"Recording shareable Expert Profile '{style_name}' ({max(1, len(prompts))} prompt(s))\n"
-                f"Output file (~580 KB, canonical 147k experts, works on any quant): {emb_p}\n"
-                f"Run MAGI-2 · Sampler to capture 36-layer routing and save automatically."
-            )
-            return (out_model, summary)
-
-        # Default: Apply Expert Profile
-        if not emb_p.is_file():
-            summary = (
-                f"Expert Profile file not found yet: {emb_p}\n"
-                f"Running pure live per-step router selection (prior_strength=0.0, target_avg_bpp={float(target_avg_bpp):.2f}).\n"
-                f"Switch mode to 'Record / Update Expert Profile' on a list of prompts to create the file."
-            )
-            ctx = RoutingContext(
-                mode="apply",
-                embedding_path=emb_p,
-                prompt_emb=prompt_emb,
-                prompts=prompts,
-                slab_prior=None,
-                prior_strength=0.0,
-                prune_ratio=0.0,
-                target_avg_bpp=float(target_avg_bpp),
-            )
-            set_routing_context(model_path, ctx)
-            return (out_model, summary)
-
-        bank = RoutingEmbeddingBank.load(emb_p)
-        expert_prior, slab_prior, weights = bank.match_prompt(
-            prompt_emb, temperature=float(match_temperature), style_name=style_name
-        )
-        ctx = RoutingContext(
-            mode="apply",
-            embedding_path=emb_p,
-            prompt_emb=prompt_emb,
-            prompts=prompts,
-            expert_prior=expert_prior,
-            slab_prior=slab_prior,
-            prune_ratio=float(prune_ratio),
-            prior_strength=float(prior_strength),
-            target_avg_bpp=float(target_avg_bpp),
-            match_weights=weights,
-        )
-        set_routing_context(model_path, ctx)
-        ranked = ", ".join(f"{k}: {v * 100:.1f}%" for k, v in sorted(weights.items(), key=lambda x: -x[1]))
-        summary = (
-            f"Routing Profile matched ({len(weights)} styles): {ranked}\n"
-            f"Bank: {emb_p.name} | canonical_experts={expert_prior is not None} | "
-            f"prune_ratio={float(prune_ratio):.0%} | prior_strength={float(prior_strength):.2f} | target_avg_bpp={float(target_avg_bpp):.2f}"
-        )
-        return (out_model, summary)
-
-
 _PROFILE_SCENES = """A young woman with long hair walks through a busy market street and looks at the camera. Medium shot.
 ---
 A knight in armor runs across a stone bridge and swings a sword. Wide shot, fast movement.
@@ -2124,6 +1903,7 @@ class MAGI2UseExpertsProfile:
     CATEGORY = "MAGI-2"
     RETURN_TYPES = ("MAGI2_MODEL",)
     RETURN_NAMES = ("model",)
+    OUTPUT_TOOLTIPS = ("The same model with the style. Connect it to MAGI-2 · Sampler.",)
     FUNCTION = "use"
     DESCRIPTION = (
         "Pushes the picture toward the style of a small profile file, without a style word in the prompt. The model itself "
@@ -2134,13 +1914,23 @@ class MAGI2UseExpertsProfile:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": ("MAGI2_MODEL",),
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model, with an EntroPack model. A LoRA can come before or after this node. With two of these nodes in a row, only the last one counts."}),
                 "profile": (choices_for("experts_profile"), {
-                    "tooltip": "Files in ComfyUI/models/magi2-profiles. Press R after you add one.",
+                    "tooltip": "The style to use. The list shows the profiles in ComfyUI/models/magi2-profiles. Press R after you add one. Get the anime profile with: python download_models.py --profiles",
                 }),
                 "strength": ("FLOAT", {
                     "default": 1.0, "min": -2.0, "max": 2.0, "step": 0.05,
-                    "tooltip": "1 = normal, 0 = off (exactly the model without a profile), below 0 = away from the style.",
+                    "tooltip": "How hard it pushes toward the style. 1 = normal, 0.5 = lighter, 1.5 to 2 = stronger. 0 = off, exactly the model without a profile. Below 0 = away from the style. If the picture looks strange, lower it.",
+                }),
+            },
+            "optional": {
+                "first_step": ("INT", {
+                    "default": 1, "min": 1, "max": 64,
+                    "tooltip": "The profile starts at this step. 1 = from the beginning. The first steps decide most of the picture, so leave it at 1 for a clear style.",
+                }),
+                "last_step": ("INT", {
+                    "default": 0, "min": 0, "max": 64,
+                    "tooltip": "The profile stops after this step. 0 = use it in all steps. With 8 steps, 4 = only the first half: the other steps are a little faster.",
                 }),
             },
         }
@@ -2152,59 +1942,65 @@ class MAGI2UseExpertsProfile:
         except OSError:
             return ""
 
-    def use(self, model: dict, profile: str, strength: float = 1.0):
+    def use(self, model: dict, profile: str, strength: float = 1.0, first_step: int = 1, last_step: int = 0):
         if not float(strength):
             return (model,)
         from .backend.experts_profile import ExpertsProfile
 
         _only_entropack(model)
-        return ({**model, "experts_profile": ExpertsProfile(resolve_asset("experts_profile", profile), float(strength))},)
+        return ({**model, "experts_profile": ExpertsProfile(resolve_asset("experts_profile", profile), float(strength), first_step, last_step)},)
 
 
 class MAGI2CreateExpertsProfile:
     CATEGORY = "MAGI-2"
     RETURN_TYPES = ("MAGI2_SAMPLES", "STRING")
     RETURN_NAMES = ("samples", "summary")
+    OUTPUT_TOOLTIPS = (
+        "The clips of the last run: first your style, then the other look. Connect to MAGI-2 · Decode Batch to see them.",
+        "Where the profile was saved, its size and the time.",
+    )
     FUNCTION = "create"
     OUTPUT_NODE = True
     DESCRIPTION = (
         "Makes an experts profile from words. It generates every scene twice, once in your style and once in the other one, "
         "measures which neurons work more in your style, and saves that in ComfyUI/models/magi2-profiles. Needed once per style. "
-        "Connect samples to Decode Batch to see the clips of the last run. Works with EntroPack models."
+        "Connect samples to Decode Batch to see the clips of the last run: first your style, then the other one. Works with EntroPack models."
     )
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": ("MAGI2_MODEL",),
-                "text_encoder": (choices_for("text_encoder"),),
-                "file_name": ("STRING", {"default": "my_style", "tooltip": "Name of the new file. A file with this name is replaced."}),
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model, with an EntroPack model. A LoRA before this node is part of what it learns from. A profile before it is ignored."}),
+                "text_encoder": (choices_for("text_encoder"), {"tooltip": "The model that reads your text. Leave it at auto."}),
+                "file_name": ("STRING", {"default": "my_style", "tooltip": "Name of the new profile, for example watercolor. It is saved in ComfyUI/models/magi2-profiles. A file with the same name is replaced."}),
                 "style": ("STRING", {
                     "default": "2D anime, clean line art, cel shading, painted background", "multiline": True,
-                    "tooltip": "Describe the look you want.",
+                    "tooltip": "Only the LOOK you want: technique, colors, light, texture. Not what happens. Example: soft watercolor painting, visible paper, loose brush strokes. This text is put before every scene.",
                 }),
                 "compare_with": ("STRING", {
                     "default": "realistic live-action film, real people, real places, natural light", "multiline": True,
-                    "tooltip": "The look to move away from. For most styles leave it as it is.",
+                    "tooltip": "The look your style is compared with. The profile keeps the difference between the two. Real film works for most styles. If your style is itself realistic, such as an old film, describe a clean modern film here.",
                 }),
                 "scenes": ("STRING", {
                     "default": _PROFILE_SCENES, "multiline": True,
-                    "tooltip": "Your scenes, without words about style, separated by a line with ---. Different scenes (people, action, animals, places) make a better file. Every 4 scenes are one more run.",
+                    "tooltip": "What happens in the clips, WITHOUT words about style. Put a line with only --- between scenes. Every scene is made in both looks. Mix people, action, animals and places. 2 is the minimum, 4 is a good start. Every 4 scenes are one more run.",
                 }),
-                "steps": ("INT", {"default": 8, "min": 4, "max": 50}),
-                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFFFFFFFFFF}),
+                "steps": ("INT", {"default": 8, "min": 4, "max": 50, "tooltip": "Steps for the clips it learns from. 8 is what we tested. More steps take longer."}),
+                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "tooltip": "Another seed makes other clips. Try one if the clips do not show your style well."}),
             },
             "optional": {
                 "scenes_file": ("STRING", {
                     "default": "",
-                    "tooltip": "Optional: path of a .txt file with your scenes. It is used instead of the field above. Separate the scenes with a line with ---, or write one scene per line.",
+                    "tooltip": "Optional. Full path of a .txt file with your scenes, for example C:\\scenes\\my_scenes.txt. It replaces the scenes field. Put a line with only --- between scenes, or write one scene per line.",
                 }),
             },
+            "hidden": {"unique_id": "UNIQUE_ID"},
         }
 
     def create(self, model: dict, text_encoder: str, file_name: str, style: str, compare_with: str, scenes: str,
-               steps: int = 8, seed: int = 42, scenes_file: str = ""):
+               steps: int = 8, seed: int = 42, scenes_file: str = "", unique_id=None):
+        from .backend.monitor import notify
         from .backend.paths import new_profile_path
         from .backend.pipeline import encode_text_batch
         from .backend.experts_profile import ProfileRecorder, read_scenes
@@ -2216,19 +2012,22 @@ class MAGI2CreateExpertsProfile:
             raise ValueError("Create Experts Profile needs 2 scenes or more, separated by a line with ---.")
         if not style.strip() or not compare_with.strip():
             raise ValueError("Describe both looks: style and compare_with.")
-        looks = (compare_with.strip().rstrip("."), style.strip().rstrip("."))
+        looks = (style.strip().rstrip("."), compare_with.strip().rstrip("."))  # the style first: the preview shows the first clip
         encoder, code_dir = resolve_asset("text_encoder", text_encoder), find_magi2_code_dir()
         latent = {"width": 1280, "height": 720, "seconds": 1.0, "fps": 12.5, "batch_size": 1}
         recorder, runs = ProfileRecorder([]), [scene_list[i : i + 4] for i in range(0, len(scene_list), 4)]
+        notify(unique_id, profile={"reset": True})
+        recorder.on_layer = lambda learned: notify(unique_id, profile=learned)
         for n, run in enumerate(runs):  # 8 clips at a time fit on the card; the work of all runs is added up
             print(f"[MAGI2-Profile] Run {n + 1} of {len(runs)}: {len(run)} scene(s) in both looks", flush=True)
+            notify(unique_id, run=f"Run {n + 1} of {len(runs)}")
             positive = encode_text_batch(encoder, [f"{look}. {scene}" for look in looks for scene in run], code_dir)
-            recorder.groups = [0] * len(run) + [1] * len(run)
+            recorder.groups = [1] * len(run) + [0] * len(run)
             samples, report = MAGI2Sampler().sample(
-                {**model, "experts_profile": recorder}, positive, latent, seed=(seed + n * 1000) % 2**64, steps=steps, live_metrics=False,
+                {**model, "experts_profile": recorder}, positive, latent, seed=(seed + n * 1000) % 2**64, steps=steps, unique_id=unique_id,
                 sampler_name="unipc2_bh2_logsnr", scheduler="magi2_shifted", speed_mode="Exact",
             )
-        recorder.save(path, {"style": looks[1], "compared_with": looks[0], "scenes": scene_list, "steps": int(steps), "seed": int(seed),
+        recorder.save(path, {"style": looks[0], "compared_with": looks[1], "scenes": scene_list, "steps": int(steps), "seed": int(seed),
                              "model": os.path.basename(str(model["model_path"]))})
         summary = f"Profile saved: {path.name} ({path.stat().st_size / 1e6:.0f} MB). Press R and choose it in MAGI-2 · Use Experts Profile.\n{report}"
         print(f"[MAGI2-Profile] {summary}", flush=True)
@@ -2239,7 +2038,6 @@ _REGISTRY = [
     # Clean V2 workflow nodes
     (MAGI2HardwareAdvisor, "MAGI-2 · Hardware Advisor"),
     (MAGI2EntroPackBuilder, "MAGI-2 · EntroPack Builder"),
-    (MAGI2RoutingEmbedding, "MAGI-2 · Routing Embedding (Dynamic)"),
     (MAGI2Refiner, "MAGI-2 · Refiner"),
     (MAGI2LoadModel, "MAGI-2 · Load Model"),
     (MAGI2EmptyLatent, "MAGI-2 · Empty Latent"),
