@@ -115,6 +115,9 @@ def test_dynamic_reader_discovery_and_runtime_selection(tmp_path: Path, monkeypa
     assert dyn.stats()["tier_picks"]["8b"] == 1
     assert dyn.stats()["tier_picks"]["1b"] == 1
     assert torch.isfinite(out).all()
+    buf = torch.zeros(2, 1, 1, dtype=torch.bfloat16)  # the sampler always gives the place for the result
+    assert dyn.run_layer_experts(2, inputs, probs, ids, [0], 0, 4, 2, lambda x: x[:, :1], 1, out_buf=buf) is buf
+    assert torch.equal(buf, out.to(buf.dtype))
     dyn.close()
 
 

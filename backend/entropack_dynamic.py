@@ -275,6 +275,7 @@ class DynamicEntroPackSlabReader:
         top_k: int,
         swiglu_fn,
         d_expert: int = 2048,
+        out_buf: Tensor | None = None,
     ) -> Tensor:
         """Route tokens, dynamically pick the optimal tier per active slab, and execute."""
         S = x_heads[0].shape[0]
@@ -333,7 +334,7 @@ class DynamicEntroPackSlabReader:
                 cur_tok = end_tok
 
         if not active_jobs:
-            return out
+            return out if out_buf is None else out_buf.copy_(out)
 
         chosen_tiers = select_slab_tiers(masses, self.tier_bpps, self.target_bpp, cached_min_tier=cached_tiers)
         for ti in chosen_tiers:
@@ -458,4 +459,4 @@ class DynamicEntroPackSlabReader:
             if not use_int8_layer:
                 del w_gu, w_dn
 
-        return out
+        return out if out_buf is None else out_buf.copy_(out)
