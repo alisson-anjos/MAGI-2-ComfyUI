@@ -71,6 +71,7 @@ For one clip with 8 or more steps, try **mHC Cache (EntroPack, experimental)** i
 
 | I want to | Open |
 | --- | --- |
+| try UniPC2 + mHC Cache at 720p without a LoRA | [8-step workflow](examples/t2v_entropack_720p_unipc_mhc.json) · [API](examples/t2v_entropack_720p_unipc_mhc_api.json) |
 | make a video from text | [`t2v_clean.json`](examples/t2v_clean.json) |
 | make it faster, in 6 steps | [`t2v_dmd2_6step_clean.json`](examples/t2v_dmd2_6step_clean.json) and [the LoRA](DISTILL_LORAS.md) |
 | start from my picture | [`i2v_low_vram.json`](examples/i2v_low_vram.json) |

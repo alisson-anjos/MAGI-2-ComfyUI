@@ -4,6 +4,8 @@ mHC Cache is an experimental EntroPack speed mode introduced in [0.2.11](https:/
 
 ## Try it in ComfyUI
 
+Download the [720p UniPC2 workflow](https://github.com/alisson-anjos/MAGI-2-ComfyUI/raw/main/examples/t2v_entropack_720p_unipc_mhc.json) or the [API JSON](https://github.com/alisson-anjos/MAGI-2-ComfyUI/raw/main/examples/t2v_entropack_720p_unipc_mhc_api.json). The workflow uses automatic memory settings. The measurements below use fixed cache budgets.
+
 1. Load an EntroPack model and use a single prompt with batch size 1.
 2. In **MAGI-2 · Sampler**, choose **mHC Cache (EntroPack, experimental)** under `speed_mode`.
 3. Select `unipc2_bh2_logsnr` or `euler`, with `magi2_shifted`, video shift 7 and audio shift 3. Use at least 8 steps.
