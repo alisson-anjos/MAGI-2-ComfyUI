@@ -15,8 +15,7 @@ def test_examples():
             names = [n["widgets_values"][3] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
         else:
             names = [n["inputs"]["sampler_name"] for n in graph.values() if n["class_type"] == "MAGI2Sampler"]
-        expected = "euler" if "_mhc" in path.name else SHIFTED  # LogSNR can cause ghosting with few steps
-        assert names and all(name == expected for name in names), path
+        assert names and all(name == SHIFTED for name in names), path  # LogSNR can cause ghosting with few steps
 
 
 def test_paired_grid():
