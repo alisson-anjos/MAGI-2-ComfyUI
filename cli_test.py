@@ -46,7 +46,8 @@ def save_mp4(images: torch.Tensor, audio: dict, fps: float, out_path: Path) -> N
         Path(wav_path).unlink(missing_ok=True)
 
 
-def main() -> int:
+def main(argv=None, *, direct_read=None) -> int:
+    """Python launchers can pass a reader callback without changing process globals."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--unet", required=True, help="Path to a MAGI-2 .safetensors file or a sharded folder (qtip_2bit_sharded/, w4a8_sharded/).")
     ap.add_argument("--qwen-w4a8", default="", help="Path to qwen3.5_27b_w4a8_int.safetensors. Empty: search the ComfyUI models folders.")
@@ -80,7 +81,7 @@ def main() -> int:
     ap.add_argument("--video-shift", type=float, default=7.0)
     ap.add_argument("--audio-shift", type=float, default=3.0)
     ap.add_argument("--output", required=True)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     _PRESETS = {
         "352p": {"16:9": (640, 352), "9:16": (352, 640), "4:3": (512, 384), "3:4": (384, 512), "1:1": (448, 448), "21:9": (768, 320)},
@@ -125,6 +126,7 @@ def main() -> int:
     samples = pipeline.sample_latents(
         model_bundle, cond, width, height, args.seconds, args.fps, args.steps, args.top_k, args.seed,
         first_frame=first_frame, cache_mode=args.cache_mode, batch_size=args.batch_size,
+        direct_read=direct_read,
         sampler_name=args.sampler, scheduler=args.scheduler,
         video_shift=args.video_shift, audio_shift=args.audio_shift,
     )
