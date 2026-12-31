@@ -1,7 +1,7 @@
 # MAGI-2 EntroPack (`E8` Lattice + `tile-rANS`) Guide
 
 > **Status: Live on `main` (GitHub & Hugging Face)**
-> All 5 tiers (`1.7b`, `2b`, `2.3b`, `3b`, `3.4b`; `5,392` tensors each) are published on [`Alissonerdx/MAGI-2-ComfyUI`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main) in **both sharded (`205/205` shards) and unified single-file `.safetensors`** formats. Real end-to-end video + stereo audio validation passed across RTX 3090, RTX 4090, and RTX 5090 (`640×352` through `1280×720`).
+> Both the **4 new Per-Expert tiers (`1.8b`, `2.2b`, `3b`, `3.4b`; `chunk=32`, `non_moe=8.0b`)** and the **5 original uniform tiers (`1.7b`, `2b`, `2.3b`, `3b`, `3.4b`; sharded + unified single-file)** are published on [`Alissonerdx/MAGI-2-ComfyUI`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main). Real end-to-end video + stereo audio validation passed across RTX 3090, RTX 4090, and RTX 5090 (`640×352` through `1280×720`).
 
 > [!IMPORTANT]
 > **EntroPack 1.7b: generate at 720p or larger** (`1280×720`, or `720×1280` for portrait). Below that, this version shows many artifacts.
@@ -30,11 +30,11 @@ Our empirical measurements across Layers `2`, `10`, and `37` of `sand-ai/MAGI-2`
 
 ---
 
-## Planned Tiers (`magi2_entropack_v1`, Non-MoE @ `6.0b`)
+## Uniform EntroPack Tiers (`magi2_entropack_v1`, Non-MoE @ `6.0b`)
 
-All tiers keep non-MoE weights (attention, `split`/`merge`, `shared_expert`, `modality_specific`, and the 4 dense layers `0, 1, 38, 39`) at **`6.0b`** (`rel_l2 = 0.0187`, **`cos = 0.999824`** — near-lossless BF16). Routed MoE experts (`463.9B` params) are packed into contiguous **`64`-expert `uint8` slabs** inside standard `.safetensors` shards.
+All uniform tiers keep non-MoE weights (attention, `split`/`merge`, `shared_expert`, `modality_specific`, and the 4 dense layers `0, 1, 38, 39`) at **`6.0b`** (`rel_l2 = 0.0187`, **`cos = 0.999824`** — near-lossless BF16). Routed MoE experts (`463.9B` params) are packed into contiguous **`64`-expert `uint8` slabs** inside standard `.safetensors` shards. *(For the newer **Per-Expert** tiers with `chunk=32` and `non_moe=8.0b`, see [Per-Expert EntroPack](#per-expert-entropack) below.)*
 
-| Tier Folder (`@entropack`) | MoE Target | Est. Total Size | `L10 ht_l2` ↓ | `L10 cos` ↑ | `+LDLQ ht_l2 / cos` | E2E `H2D+dec+GEMM`* | Speedup vs BF16 / W4A8-lb |
+| Tier Folder (`main`) | MoE Target | Est. Total Size | `L10 ht_l2` ↓ | `L10 cos` ↑ | `+LDLQ ht_l2 / cos` | E2E `H2D+dec+GEMM`* | Speedup vs BF16 / W4A8-lb |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **`entropack_3.4b_sharded`** | `3.4 b` | **~212 GB** | `0.1154` | `0.99346` | **`0.1062 / 0.99447`** | **`8.39 ms`** | **`4.01× / 1.05×`** |
 | **`entropack_3b_sharded`** | `3.0 b` | **~188 GB** | `0.1538` | `0.98849` | `0.1427 / 0.99010` | **`7.53 ms`** | **`4.47× / 1.17×`** |

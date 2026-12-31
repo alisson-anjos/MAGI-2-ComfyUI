@@ -12,9 +12,11 @@ You only need this page if the [3 steps](https://github.com/alisson-anjos/MAGI-2
 | Low-end PC, little disk space or RAM | QTIP-1.5-Mix | 105 GiB | `python download_models.py --quant qtip15` |
 | Low-end PC, slow SSD | Ternary | 115 GiB | `python download_models.py --quant lf-ternary` |
 | Closest to the original, fast SSD | W4A8 | 256 GiB | `python download_models.py --quant w4a8` |
+| Best quality per GB (NVIDIA, EntroPack) | **Per-Expert 1.8b / 2.2b / 3b / 3.4b** | 124–217 GB | `python download_models.py --quant entropack-pe-2.2b` |
 
 Every version also needs about 20 GB for the text encoder and the decoders.
 
+- **EntroPack Per-Expert** (`entropack-pe-1.8b`, `2.2b`, `3b`, `3.4b`) needs `python install_entropack.py` once first (never modifies `torch`). See [docs/ENTROPACK.md](docs/ENTROPACK.md#per-expert-entropack).
 - **QTIP-1.5-Mix** is a little softer. With the LoRA, use 8 steps.
 - **Ternary** is called `lf_progressive/magi2_lf_non_moe_w6a8.safetensors` in the list of *Load Model*. It is made for low-end PCs: fine detail such as fur and fabric is softer and can show a woven pattern, and the LoRA can leave coloured bands. Use 8 steps or more without the LoRA.
 
@@ -28,7 +30,7 @@ python download_models.py --quant qtip15 --format single    # QTIP-1.5-Mix, one 
 python download_models.py --quant w4a8 --format single      # W4A8, one file
 ```
 
-The model is exactly the same. You need the folder **or** the file, not both. Ternary only comes as folders.
+The model is exactly the same. You need the folder **or** the file, not both. Ternary and Per-Expert EntroPack come as sharded folders.
 
 ## Memory
 
@@ -107,4 +109,4 @@ hf download earlab/EAR_VAE --include "pretrained_weight/ear_vae_44k.pyt" "*.json
 hf download Wan-AI/Wan2.2-TI2V-5B Wan2.2_VAE.pth --local-dir models/vae
 ```
 
-For another version, replace `qtip_2bit_sharded` in the first command, for example with `qtip_15_mix_sharded` or `w4a8_sharded`.
+For another version, replace `qtip_2bit_sharded` in the first command, for example with `qtip_15_mix_sharded`, `w4a8_sharded`, or `entropack_perexpert_2.2b_sharded`.
