@@ -1,5 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { createProfileChart } from "./magi2_profile_chart.js";
 
 // Visual language aligned with TARA-H3 / H3-Hourglass live panels.
 const C = {
@@ -59,9 +60,18 @@ function estimateTokens(w, h, seconds, fps) {
 function readPlan(node) {
     let modelNode = upstreamNode(node, "model");
     let guard = 0;
-    while (modelNode && modelNode.comfyClass === "MAGI2W4A8LoadLoRA" && guard < 6) {
+    while (modelNode && ["MAGI2W4A8LoadLoRA", "MAGI2UseExpertsProfile"].includes(modelNode.comfyClass) && guard < 6) {
         modelNode = upstreamNode(modelNode, "model");
         guard += 1;
+    }
+    if (node.comfyClass === "MAGI2CreateExpertsProfile") {  // it makes its own clips: up to 4 scenes in both looks at a time
+        const scenes = String(widgetValue(node, "scenes", "")).split("---").filter((s) => s.trim()).length;
+        const fromFile = String(widgetValue(node, "scenes_file", "")).trim();
+        return {
+            width: 1280, height: 720, seconds: 1, fps: 12.5, batch: 2 * (fromFile ? 4 : Math.min(4, Math.max(1, scenes))),
+            steps: Math.max(1, Number(widgetValue(node, "steps", 8)) || 8), speedMode: "Exact", vShift: 7, aShift: 3,
+            modelName: String(widgetValue(modelNode, "model", "") || "").split(/[\\/]/).pop(),
+        };
     }
     const latNode = upstreamNode(node, "latent_image");
 
@@ -420,7 +430,8 @@ function createPanel(node) {
         simPoints = [];
     }
 
-    host.append(head, track, headline, subnote, canvas, foot, filmBox, simBox);
+    const profileChart = createProfileChart();
+    host.append(head, track, headline, subnote, canvas, foot, filmBox, simBox, profileChart.host);
 
     let guess = null;
     let asked = "";
@@ -467,7 +478,7 @@ function createPanel(node) {
             badge.style.color = C.cyan;
             badge.textContent = `STEP ${state.step}/${steps} · L${state.layer}/40`;
             headline.textContent = `Denoising step ${state.step} of ${steps} · layer ${state.layer}/40`;
-            subnote.textContent = `${plan.speedMode} · elapsed ${fmtSec(state.elapsed_s)} · ${etaText()}`;
+            subnote.textContent = `${state.run ? `${state.run} · ` : ""}${plan.speedMode} · elapsed ${fmtSec(state.elapsed_s)} · ${etaText()}`;
         } else if (state.phase === "start") {
             badge.style.color = C.sky;
             badge.textContent = "STARTING";
@@ -652,6 +663,7 @@ function createPanel(node) {
             }
         },
         filmHeight: () => (filmBox.style.display === "none" ? 0 : FILM_HEIGHT),
+        profileHeight: () => profileChart.height(),
         simHeight: () => (simBox.style.display === "none" ? 0 : SIM_HEIGHT),
         showSim(on) {
             if (!on) {
@@ -666,6 +678,7 @@ function createPanel(node) {
         },
         receive(detail) {
             let resized = false;
+            if (detail.profile) return profileChart.receive(detail.profile);
             if (detail.film) {
                 if (filmBox.style.display === "none") resized = true;
                 film.src = detail.film;
@@ -711,16 +724,16 @@ function createPanel(node) {
 app.registerExtension({
     name: "MAGI2.LiveMonitor",
     beforeRegisterNodeDef(type, data) {
-        if (data.name !== "MAGI2Sampler") return;
+        if (data.name !== "MAGI2Sampler" && data.name !== "MAGI2CreateExpertsProfile") return;
         const origCreated = type.prototype.onNodeCreated;
         type.prototype.onNodeCreated = function () {
             const res = origCreated ? origCreated.apply(this, arguments) : undefined;
-            const toggle = this.widgets?.find((w) => w.name === "live_metrics");
+            const toggle = data.name === "MAGI2Sampler" ? this.widgets?.find((w) => w.name === "live_metrics") : { value: true };
             const simToggle = this.widgets?.find((w) => w.name === "show_simulations");
             if (!toggle) return res;
 
             const panel = createPanel(this);
-            const height = () => (toggle.value ? PANEL_HEIGHT + panel.filmHeight() + panel.simHeight() : 0);
+            const height = () => (toggle.value ? PANEL_HEIGHT + panel.filmHeight() + panel.simHeight() + panel.profileHeight() : 0);
             const domWidget = this.addDOMWidget("magi2_monitor", "div", panel.host, {
                 serialize: false,
                 hideOnZoom: false,

@@ -1943,7 +1943,7 @@ class MAGI2CreateExpertsProfile:
     DESCRIPTION = (
         "Makes an experts profile from words. It generates every scene twice, once in your style and once in the other one, "
         "measures which neurons work more in your style, and saves that in ComfyUI/models/magi2-profiles. Needed once per style. "
-        "Connect samples to Decode Batch to see the clips of the last run. Works with EntroPack models."
+        "Connect samples to Decode Batch to see the clips of the last run: first your style, then the other one. Works with EntroPack models."
     )
 
     @classmethod
@@ -1974,10 +1974,12 @@ class MAGI2CreateExpertsProfile:
                     "tooltip": "Optional: path of a .txt file with your scenes. It is used instead of the field above. Separate the scenes with a line with ---, or write one scene per line.",
                 }),
             },
+            "hidden": {"unique_id": "UNIQUE_ID"},
         }
 
     def create(self, model: dict, text_encoder: str, file_name: str, style: str, compare_with: str, scenes: str,
-               steps: int = 8, seed: int = 42, scenes_file: str = ""):
+               steps: int = 8, seed: int = 42, scenes_file: str = "", unique_id=None):
+        from .backend.monitor import notify
         from .backend.paths import new_profile_path
         from .backend.pipeline import encode_text_batch
         from .backend.experts_profile import ProfileRecorder, read_scenes
@@ -1989,19 +1991,22 @@ class MAGI2CreateExpertsProfile:
             raise ValueError("Create Experts Profile needs 2 scenes or more, separated by a line with ---.")
         if not style.strip() or not compare_with.strip():
             raise ValueError("Describe both looks: style and compare_with.")
-        looks = (compare_with.strip().rstrip("."), style.strip().rstrip("."))
+        looks = (style.strip().rstrip("."), compare_with.strip().rstrip("."))  # the style first: the preview shows the first clip
         encoder, code_dir = resolve_asset("text_encoder", text_encoder), find_magi2_code_dir()
         latent = {"width": 1280, "height": 720, "seconds": 1.0, "fps": 12.5, "batch_size": 1}
         recorder, runs = ProfileRecorder([]), [scene_list[i : i + 4] for i in range(0, len(scene_list), 4)]
+        notify(unique_id, profile={"reset": True})
+        recorder.on_layer = lambda learned: notify(unique_id, profile=learned)
         for n, run in enumerate(runs):  # 8 clips at a time fit on the card; the work of all runs is added up
             print(f"[MAGI2-Profile] Run {n + 1} of {len(runs)}: {len(run)} scene(s) in both looks", flush=True)
+            notify(unique_id, run=f"Run {n + 1} of {len(runs)}")
             positive = encode_text_batch(encoder, [f"{look}. {scene}" for look in looks for scene in run], code_dir)
-            recorder.groups = [0] * len(run) + [1] * len(run)
+            recorder.groups = [1] * len(run) + [0] * len(run)
             samples, report = MAGI2Sampler().sample(
-                {**model, "experts_profile": recorder}, positive, latent, seed=(seed + n * 1000) % 2**64, steps=steps, live_metrics=False,
+                {**model, "experts_profile": recorder}, positive, latent, seed=(seed + n * 1000) % 2**64, steps=steps, unique_id=unique_id,
                 sampler_name="unipc2_bh2_logsnr", scheduler="magi2_shifted", speed_mode="Exact",
             )
-        recorder.save(path, {"style": looks[1], "compared_with": looks[0], "scenes": scene_list, "steps": int(steps), "seed": int(seed),
+        recorder.save(path, {"style": looks[0], "compared_with": looks[1], "scenes": scene_list, "steps": int(steps), "seed": int(seed),
                              "model": os.path.basename(str(model["model_path"]))})
         summary = f"Profile saved: {path.name} ({path.stat().st_size / 1e6:.0f} MB). Press R and choose it in MAGI-2 · Use Experts Profile.\n{report}"
         print(f"[MAGI2-Profile] {summary}", flush=True)

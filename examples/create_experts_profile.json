@@ -323,7 +323,7 @@
       "title": "How to make a profile",
       "properties": {},
       "widgets_values": [
-        "**1.** Choose your **EntroPack** model in *Load Model*.\n\n**2.** Write a `file_name`, your `style`, and scenes **without words about style**. Separate the scenes with a line with `---`. Or give the path of a `.txt` file in `scenes_file`.\n\n**3.** Queue. Every scene is made twice, in your style and in the look of `compare_with`. The file goes to `models/magi2-profiles`.\n\n**4.** Look at the clips. When you like your style in them, press **R** and choose the file in *Use Experts Profile*."
+        "**1.** Choose your **EntroPack** model in *Load Model*.\n\n**2.** Write a `file_name`, your `style`, and scenes **without words about style**. Separate the scenes with a line with `---`. Or give the path of a `.txt` file in `scenes_file`.\n\n**3.** Queue. Every scene is made twice, in your style and in the look of `compare_with`. The file goes to `models/magi2-profiles`.\n\n**4.** Look at the clips: first your style, then the other look. When you like your style in them, press **R** and choose the file in *Use Experts Profile*."
       ]
     }
   ],
