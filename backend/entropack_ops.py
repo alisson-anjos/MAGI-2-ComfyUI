@@ -1564,9 +1564,14 @@ class EntroPackMagi2Wrapper:
             more["group"] = picture_groups(ctx.sizes, getattr(ctx, "rows", None), self.profile.groups, self.device)
         self.profile.begin_layer(li, self.device, num_experts, d_expert)
         try:
-            return self.reader.run_layer_experts(
+            out = self.reader.run_layer_experts(
                 li=li, x_heads=x_heads, num_experts=num_experts, d_expert=d_expert,
-                profile=lambda *args: self.profile.hidden(*args, pictures=ctx.sizes[0], **more), profile_exact=making, **rest)
+                profile=lambda *args: self.profile.hidden(*args, pictures=ctx.sizes[0], total=x_heads[0].shape[0], **more),
+                profile_exact=making, **rest)
+            if not making:
+                for h in range(out.shape[1]):
+                    self.profile.finish(out[:, h], rest["head_start"] + h)
+            return out
         finally:
             self.profile.end_layer()
 

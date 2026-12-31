@@ -34,19 +34,74 @@ def test_neutral_neurons_keep_their_strength():
     assert torch.equal(sp.gains(0.0), torch.ones(sp.LEVELS))
 
 
-@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
-def test_every_row_keeps_its_energy(dtype):
+def sum_of_experts(hid, tokens, weights, total):
+    """What the experts give a token, with a W_down that keeps every neuron and every expert apart."""
+    out = torch.zeros(total, hid.shape[0] // total * hid.shape[1])
+    for row, token in enumerate(tokens.tolist()):
+        place = (tokens[:row] == token).sum() * hid.shape[1]
+        out[token, place : place + hid.shape[1]] = hid[row] * weights[row]
+    return out
+
+
+def test_every_token_keeps_its_energy_and_experts_share_it(tmp_path):
     """Also in a scene unlike the ones the profile was made from: more or less energy damaged fine texture."""
-    hid = torch.randn(64, 512).to(dtype)
-    hid[0] = 0
-    levels = torch.full((64, 512), sp.LEVELS // 2)
-    levels[1:20] = sp.LEVELS - 1  # rows with only neurons of the style, with only neutral ones, and mixed
-    levels[40:] = torch.randint(0, sp.LEVELS, (24, 512))
-    new = sp.turn(hid, sp.gains(1.0)[levels].to(dtype))
-    torch.testing.assert_close(new.float().norm(dim=1), hid.float().norm(dim=1), rtol=5e-3, atol=0)
-    torch.testing.assert_close(new[:40], hid[:40], rtol=8e-3, atol=0)
-    assert torch.equal(new[20:40], hid[20:40])
-    assert not torch.allclose(new[40:].float(), hid[40:].float(), rtol=0.1)
+    style = sp.ExpertsProfile(recorded(tmp_path), 1.0)
+    style.begin_layer(2, "cpu", EXPERTS, NEURONS)
+    style._levels = torch.full_like(style._levels, sp.LEVELS // 2)
+    style._levels[:, 1] = sp.LEVELS - 1  # an expert of the style as a whole
+    style._levels[:, 2, ::2] = 0
+    total, tokens = 6, torch.arange(6).repeat(3)
+    hid, weights = torch.randn(18, NEURONS), torch.rand(18) + 0.1
+    old, before = hid.clone(), sum_of_experts(hid, tokens, weights, total)
+    for part, first in ((slice(0, 10), 0), (slice(10, 18), 1)):  # in two parts, like the experts of a big model
+        counts = [6, 4] if first == 0 else [2, 6]
+        style.hidden(hid[part], 1, first, counts, tokens[part], weights[part], None, pictures=4, total=total)
+    out = sum_of_experts(hid, tokens, weights, total)
+    style.finish(out, 1)
+    torch.testing.assert_close(out.norm(dim=1), before.norm(dim=1))
+    assert torch.equal(out[4:], before[4:])  # sound and text
+    share = lambda x: x[:4, NEURONS : 2 * NEURONS].norm(dim=1) / x[:4].norm(dim=1)
+    assert (share(out) > share(before) * 1.05).all()
+    assert torch.equal(hid[:4], old[:4])  # neutral neurons
+    assert not style._energy
+
+
+def test_one_clip_and_several_clips_agree(tmp_path):
+    from types import SimpleNamespace
+
+    from backend.w4a8_ops import StreamingMagi2Wrapper
+
+    total, width, top_k = 9, 5, 2
+    torch.manual_seed(0)
+    ids, probs = torch.randint(0, EXPERTS, (HEADS, total, top_k)), torch.rand(HEADS, total, top_k)
+    x, down = torch.randn(HEADS, total, NEURONS), torch.randn(EXPERTS, NEURONS, width)
+    moe = SimpleNamespace(head_start=0, top_k=top_k, num_experts=EXPERTS, d_expert=NEURONS)
+    me = SimpleNamespace(profile=sp.ExpertsProfile(recorded(tmp_path), 1.0), _step_idx=0, device="cpu", _cur_v_len=6,
+                         _clip_pictures=[6, 6], _change=None)
+
+    def head(h, clip):
+        order = torch.argsort(ids[h].flatten(), stable=True)
+        hid = x[h][order // top_k].clone()
+        if me._change is not None:
+            me._change(hid, h, order, ids[h], probs[h], None, clip)
+        rows = torch.einsum("rn,rnd->rd", hid, down[ids[h].flatten()[order]]) * probs[h].flatten()[order, None]
+        return torch.zeros(total, width).index_add_(0, order // top_k, rows)
+
+    one = lambda: torch.stack([head(h, None) for h in range(HEADS)], 1)
+    plain = one()
+    single = StreamingMagi2Wrapper._with_profile(me, one, 2, moe)()
+
+    def several(li, moe, markers, clips, *_):
+        for h in range(HEADS):
+            for b, clip in enumerate(clips):
+                clip[h] = head(h, b)
+
+    clips = [torch.zeros(HEADS, total, width) for _ in range(2)]
+    StreamingMagi2Wrapper._with_profile(me, several, 2, moe)(2, moe, {}, clips, None, None)
+    for clip in clips:
+        torch.testing.assert_close(clip.transpose(0, 1), single)
+    assert torch.equal(single[6:], plain[6:])
+    assert not torch.allclose(single[:6], plain[:6], rtol=0.05)
 
 
 def test_only_the_picture_changes(tmp_path):
@@ -54,10 +109,10 @@ def test_only_the_picture_changes(tmp_path):
     style.begin_layer(2, "cpu", EXPERTS, NEURONS)
     hid = torch.ones(6, NEURONS)
     tokens = torch.tensor([0, 5, 1, 2, 6, 3])  # 0..3 are the picture
-    style.hidden(hid, 1, 4, [2, 0, 3, 1], tokens, torch.ones(6), None, pictures=4)
+    style.hidden(hid, 1, 4, [2, 0, 3, 1], tokens, torch.ones(6), None, pictures=4, total=7)
     assert torch.equal(hid[[1, 4]], torch.ones(2, NEURONS))
     picture = hid[[0, 2, 3, 5]]
-    assert (picture[:, : NEURONS // 2] > 1).all() and (picture[:, NEURONS // 2 :] < 1).all()
+    assert (picture[:, : NEURONS // 2] == 1).all() and (picture[:, NEURONS // 2 :] < 1).all()
 
 
 @pytest.mark.parametrize("rows_at_a_time", [2, 1000])

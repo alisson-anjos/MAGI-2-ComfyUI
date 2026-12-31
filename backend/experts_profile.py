@@ -114,16 +114,6 @@ def gains(strength: float, device=None) -> Tensor:
     return (level * strength * 0.5).exp().clamp(0.35, 2.5)
 
 
-def turn(hid: Tensor, gain: Tensor) -> Tensor:
-    """``hid`` [rows, neurons] with other strengths and the energy that every row had.
-
-    Without that, a scene unlike the ones of the profile gets up to 40 % more or less from the experts, which damages fine
-    texture. A row whose neurons all have the same gain does not change."""
-    old = hid.float()
-    new = old * gain.float()
-    return new.mul_(old.norm(dim=1, keepdim=True) / new.norm(dim=1, keepdim=True).clamp_min(1e-30)).to(hid.dtype)
-
-
 def experts_of(counts: list[int], device) -> Tensor:
     """The expert of every row, for rows that are sorted by expert."""
     return torch.repeat_interleave(torch.arange(len(counts), device=device), torch.tensor(counts, device=device))
@@ -146,6 +136,7 @@ class ExpertsProfile:
         self.label = f"{self.path.name}:{self.path.stat().st_mtime_ns}:{self.strength:g}:{self.first_step}-{self.last_step}"
         self.shape = tuple(self.info["shape"])  # heads, experts, neurons
         self._levels = self._gains = None
+        self._energy: dict[tuple[int, int], Tensor] = {}  # (clip, head) -> before and after, for every token
         self._ready: dict[int, Tensor] = {}  # the levels of every layer, in the order of this model
         self._order = None
 
@@ -179,23 +170,50 @@ class ExpertsProfile:
             self._ready[li] = levels
         self._levels = self._ready[li].to(device)
         self._gains = gains(self.strength, device)
+        self._energy.clear()
 
     def end_layer(self) -> None:
         self._levels = self._gains = None
+        self._energy.clear()
 
     def hidden(self, hid: Tensor, head: int, first: int, counts: list[int], tokens: Tensor, weights: Tensor, w_down: Tensor,
-               pictures: int) -> None:
+               pictures: int, total: int) -> None:
         """Changes ``hid`` [rows, neurons]. ``first`` is the first expert, rows are sorted by expert."""
-        self.rows(hid, head, experts_of(counts, hid.device) + first, tokens, pictures)
+        self.rows(hid, head, experts_of(counts, hid.device) + first, tokens, pictures, weights, total)
 
-    def rows(self, hid: Tensor, head: int, experts: Tensor, tokens: Tensor, pictures: int, **_) -> None:
-        """The same for rows in any order. ``experts``: the expert of every row."""
-        table = self._gains[self._levels[head].long()].to(hid.dtype)
+    def rows(self, hid: Tensor, head: int, experts: Tensor, tokens: Tensor, pictures: int, weights: Tensor, total: int,
+             clip: int = 0, **_) -> None:
+        """The same for rows in any order. ``experts``: the expert of every row. ``total``: how many tokens the clip has.
+
+        ``finish`` must follow when all experts of the head are done."""
+        table = self._gains[self._levels[head].long()]
+        if (clip, head) not in self._energy:
+            self._energy[clip, head] = torch.zeros(2, total, device=hid.device)
+        before, after = self._energy[clip, head]
         for lo in range(0, hid.shape[0], ROWS):
             part = slice(lo, lo + ROWS)
             gain = table[experts[part]]
             gain.masked_fill_((tokens[part] >= pictures)[:, None], 1.0)
-            hid[part] = turn(hid[part], gain)
+            old = hid[part].float()
+            new = old * gain
+            weight = weights[part].float()
+            before.index_add_(0, tokens[part], (weight * old.norm(dim=1)).square())
+            after.index_add_(0, tokens[part], (weight * new.norm(dim=1)).square())
+            hid[part] = new.to(hid.dtype)
+
+    def finish(self, out, head: int, clip: int = 0) -> None:
+        """Gives every token of ``out`` [tokens, width], the sum of its experts, the energy it had without the profile.
+
+        The experts of a token may share the work in another way, which carries about half of a style. Its total must not change:
+        a token that gets more or less than its neighbours damages fine texture."""
+        energy = self._energy.pop((clip, head), None)
+        if energy is None:
+            return
+        before, after = energy
+        scale = torch.where(after > 0, (before / after.clamp_min(1e-30)).sqrt(), torch.ones_like(after)).to(out.device)
+        for lo in range(0, out.shape[0], ROWS):
+            part = slice(lo, lo + ROWS)
+            out[part] = (out[part].float() * scale[part, None]).to(out.dtype)
 
 
 class ProfileRecorder:
@@ -235,7 +253,7 @@ class ProfileRecorder:
         return {"style": round(sum(work[LEVELS // 2 + 1 :]), 4), "other": round(sum(work[: LEVELS // 2]), 4)}
 
     def hidden(self, hid: Tensor, head: int, first: int, counts: list[int], tokens: Tensor, weights: Tensor, w_down: Tensor,
-               pictures: int, group: Tensor | None = None) -> None:
+               pictures: int, total: int = 0, group: Tensor | None = None) -> None:
         self.rows(hid, head, experts_of(counts, hid.device) + first, tokens, pictures, weights=weights, group=group,
                   down=lambda: (range(first, first + len(counts)), w_down))
 

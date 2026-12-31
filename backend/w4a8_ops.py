@@ -1583,16 +1583,23 @@ class StreamingMagi2Wrapper:
                 ctx = self._profile_ctx
                 group = picture_groups(ctx.sizes, getattr(ctx, "rows", None), profile.groups, self.device)
 
-            def change(hid: Tensor, head: int, order: Tensor, ids: Tensor, probs: Tensor | None, down, pictures: int | None = None) -> None:
+            def change(hid: Tensor, head: int, order: Tensor, ids: Tensor, probs: Tensor, down, clip: int | None = None) -> None:
                 """``order``: which of the (token, choice) pairs of ``ids`` [tokens, top_k] the rows are."""
-                more = {"weights": probs.flatten()[order], "down": down, "group": group} if making else {}
+                more = {"down": down, "group": group} if making else {"total": ids.shape[0], "clip": clip or 0}
                 profile.rows(hid, moe.head_start + head, ids.flatten()[order].long(), order // moe.top_k,
-                             self._cur_v_len if pictures is None else pictures, **more)
+                             self._cur_v_len if clip is None else self._clip_pictures[clip], weights=probs.flatten()[order], **more)
 
             profile.begin_layer(li, self.device, moe.num_experts, moe.d_expert)
             self._change, self._making_profile = change, making
             try:
-                return run(*args)
+                out = run(*args)
+                if not making:
+                    # one clip: [tokens, heads, width]. Several: the heads of every clip were changed in place
+                    clips = [out.transpose(0, 1)] if out is not None else args[3]
+                    for b, heads in enumerate(clips):
+                        for h in range(heads.shape[0]):
+                            profile.finish(heads[h], moe.head_start + h, b)
+                return out
             finally:
                 self._change, self._making_profile = None, False
                 profile.end_layer()
@@ -3188,7 +3195,7 @@ class StreamingMagi2Wrapper:
                             rr = hx_rot.index_select(0, toks[tok_start + s_off : tok_start + s_end]).contiguous()
                             hh = _swiglu7_fast(_grouped_mm_triton(rr, w_gu_rot, tile_table, bm))
                             if self._change is not None:
-                                self._change(hh, h, clip_order[b][tok_start + s_off : tok_start + s_end], clip_ids[b][h].to(dev), None, None, self._clip_pictures[b])
+                                self._change(hh, h, clip_order[b][tok_start + s_off : tok_start + s_end], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                             sub_out[s_off:s_end] = _grouped_mm_triton(rotate_groups(hh, dn_rot).contiguous(), w_dn_rot, tile_table, bm)
                             del rr, hh, tile_table
                         del hx_rot
@@ -3199,7 +3206,7 @@ class StreamingMagi2Wrapper:
                             rr = rotate_groups(sub_in[c_pos : c_pos + cnt], gu_rot)
                             hh = swiglu7(rr @ w_gu_rot[ep_i].t()).to(dtype)
                             if self._change is not None:
-                                self._change(hh, h, clip_order[b][tok_start + c_pos : tok_start + c_pos + cnt], clip_ids[b][h].to(dev), None, None, self._clip_pictures[b])
+                                self._change(hh, h, clip_order[b][tok_start + c_pos : tok_start + c_pos + cnt], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                             sub_out[c_pos : c_pos + cnt] = rotate_groups(hh, dn_rot) @ w_dn_rot[ep_i].t()
                             c_pos += cnt
                     head_outs[b].index_add_(0, toks[tok_start : tok_start + n_tok], sub_out.float() * wts[tok_start : tok_start + n_tok, None])
@@ -3455,7 +3462,7 @@ class StreamingMagi2Wrapper:
                                 hidden = _swiglu7_fast(gu_out)
                                 del gu_out
                                 if self._change is not None:
-                                    self._change(hidden, h, clip_order[b][tok_start + s_off : tok_start + s_end], clip_ids[b][h].to(dev), None, None, self._clip_pictures[b])
+                                    self._change(hidden, h, clip_order[b][tok_start + s_off : tok_start + s_end], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 hidden_rot = rotate_groups(hidden, dn_rot).contiguous()
                                 del hidden
                                 sub_out[s_off:s_end] = _grouped_mm_triton(hidden_rot, w_dn_rot, tile_table, bm)
@@ -3511,19 +3518,19 @@ class StreamingMagi2Wrapper:
                                 rows_rot = rotate_groups(rows, gu_rot)
                                 hidden = swiglu7(rows_rot @ w_gu[e].t()).to(dtype)
                                 if self._change is not None:
-                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), None, None, self._clip_pictures[b])
+                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 hidden_rot = rotate_groups(hidden, dn_rot)
                                 sub_out[cur_o : cur_o + n] = hidden_rot @ w_dn[e].t()
                             elif use_ck_w4:
                                 gu_out = kitchen("w4a8_int8_linear", rows.device)(rows, gu_q[lo + e], gu_sr[lo + e], gu_sc[lo + e], codebook=gu_cb, group_size=gu_gs, convrot_groupsize=gu_rot, out_dtype=dtype)
                                 hidden = swiglu7(gu_out).to(dtype)
                                 if self._change is not None:
-                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), None, None, self._clip_pictures[b])
+                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 sub_out[cur_o : cur_o + n] = kitchen("w4a8_int8_linear", hidden.device)(hidden, dn_q[lo + e], dn_sr[lo + e], dn_sc[lo + e], codebook=dn_cb, group_size=dn_gs, convrot_groupsize=dn_rot, out_dtype=dtype)
                             else:
                                 hidden = swiglu7_pair(rows @ w_gu[e, :f_dim].t(), rows @ w_gu[e, f_dim:].t()).to(dtype)
                                 if self._change is not None:
-                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), None, None, self._clip_pictures[b])
+                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 sub_out[cur_o : cur_o + n] = hidden @ w_dn[e].t()
                             cur_o += n
                     if is_full_head:
