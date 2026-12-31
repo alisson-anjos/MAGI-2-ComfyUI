@@ -1263,11 +1263,11 @@ def sample_latents(
 
     from .entropack_ops import EntroPackMagi2Wrapper, is_entropack_dir
 
+    from . import mhc_cache
+
     _is_ep = is_entropack_dir(model_path)
     if cache_mode == "mHC Cache":
-        from .mhc_cache import check_settings
-
-        check_settings(_is_ep, use_native, eff_steps, batch_n, bool(small_steps), bool(loras), f"{sampler_name}, {scheduler}")
+        mhc_cache.check_settings(_is_ep, use_native, eff_steps, batch_n, bool(small_steps), bool(loras), f"{sampler_name}, {scheduler}")
     if show_simulations and sim_cb is not None and not _is_ep:
         import os
         import time as _time
@@ -1361,8 +1361,7 @@ def sample_latents(
             direct_io=swap.direct_io,
         )
         if cache_mode == "mHC Cache":
-            from .mhc_cache import StreamCache
-            wrapper.stream_cache = StreamCache(eff_steps)
+            wrapper.stream_cache = mhc_cache.StreamCache(eff_steps)
     else:
         wrapper = StreamingMagi2Wrapper(
             model,
@@ -1400,16 +1399,25 @@ def sample_latents(
 
     def _use_less_memory(error: Exception | None = None) -> bool:
         """The card is full: keep the finished steps and prepare to repeat only this one."""
+        nonlocal cache_mode
         if swap.vram_preset == "Manual" or (batch_n != 1 and not joined) or rescues[0] == 2:
             return False
         if error is not None:
             print(f"[MAGI2-W4A8] {str(error).splitlines()[0]}", flush=True)
+        had_copy = _is_ep and wrapper.stream_cache is not None
+        if had_copy:
+            wrapper.stream_cache, cache_mode = None, "Off (Exact)"
+            print("[MAGI2-W4A8] mHC Cache is off for the rest of this video: its copy does not fit on the card", flush=True)
         had_cache = _is_ep and wrapper.vram_cache_bytes > 0
         wrapper.free_card()
         if had_cache:  # often enough, and working memory in RAM costs 10 s and more in every step
             gc.collect()
             torch.cuda.empty_cache()
             print(f"[MAGI2-W4A8] The card is full. Step {step_counter[0] + 1} starts again without model parts on the card; the finished steps are kept", flush=True)
+            return True
+        if had_copy:
+            gc.collect()
+            torch.cuda.empty_cache()
             return True
         rescues[0] += 1
         if rescues[0] == 1 and joined:
@@ -1538,6 +1546,14 @@ def sample_latents(
     if device.type == "cuda":
         free_gb = card_memory.free_gb(device)
         card_memory.set_limit(device, free_gb - 0.7)
+    if cache_mode == "mHC Cache" and device.type == "cuda":
+        tokens = max(seq_lens)
+        if not mhc_cache.fits(tokens, memory_needed(tokens), free_gb):
+            # A full card does not always stop with an error: under Windows it goes on in RAM until the computer hangs.
+            cache_mode, wrapper.stream_cache = "Off (Exact)", None
+            print(f"[MAGI2-W4A8] mHC Cache is off for this video: its copy needs {mhc_cache.copy_gb(tokens):.0f} GB more on the card, and together "
+                  f"that is {memory_needed(tokens) + mhc_cache.copy_gb(tokens):.0f} of {free_gb:.0f} GB free. The video is made without it (Exact). "
+                  "For the cache choose a smaller or shorter video, or fewer fps.", flush=True)
     if joined:
         from .clips import JoinedClips
 
@@ -1556,7 +1572,7 @@ def sample_latents(
     elif auto and device.type == "cuda":
         tokens = max(seq_lens)
         if cache_mode == "mHC Cache":
-            free_gb -= tokens * (24576 * 2 + 64) / 2**30
+            free_gb -= mhc_cache.copy_gb(tokens)
         fitting = cache_that_fits(vram_cache_gb, free_gb, tokens, batch_n)
         in_ram = batch_n == 1 and cache_mode == "Off (Exact)" and (memory_needed(tokens) > free_gb or local is not None)
         if in_ram:

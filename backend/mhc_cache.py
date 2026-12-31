@@ -8,6 +8,16 @@ from contextlib import contextmanager
 import torch
 
 
+def copy_gb(tokens: int) -> float:
+    """GiB on the card for the copy of the state (24,576 numbers per token) and the small matrices."""
+    return tokens * (24576 * 2 + 64) / 2**30
+
+
+def fits(tokens: int, needed_gb: float, free_gb: float) -> bool:
+    """Whether a step that needs ``needed_gb`` has room for the copy as well."""
+    return needed_gb + copy_gb(tokens) <= free_gb
+
+
 class StreamCache:
     def __init__(self, steps):
         self.steps = steps

@@ -58,6 +58,16 @@ def test_middle_layers(device):
     assert wrapper._step_idx == 16
 
 
+def test_the_copy_has_to_fit_on_the_card():
+    from backend.mhc_cache import copy_gb, fits
+    from backend.pipeline import memory_needed
+
+    long, short = 115_723, 57_000  # 1280x720, 5 s at 25 and at 12.5 fps
+    assert 5.0 < copy_gb(long) < 5.6
+    assert not fits(long, memory_needed(long), 30.5) and fits(short, memory_needed(short), 30.5)  # 32 GB card
+    assert fits(short, memory_needed(short), 22.5) and not fits(long, memory_needed(long), 22.5)  # 24 GB card
+
+
 def test_resume_without_anchor():
     cache = StreamCache(16)
     cache.begin(4)

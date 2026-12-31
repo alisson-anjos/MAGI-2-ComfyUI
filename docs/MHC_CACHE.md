@@ -12,6 +12,8 @@ Download the [720p UniPC2 workflow](https://github.com/alisson-anjos/MAGI-2-Comf
 4. Turn off Grow and Long Video. Disconnect LoRAs, custom SAMPLER and SIGMAS inputs.
 5. Render a second clip with Exact. Keep the same seed, prompt, sampler and memory settings. Compare motion, fine textures and audio.
 
+> **Memory:** the cache keeps a copy of the video's state on the card. At 1280×720 and 5 s that is about 2.6 GB at 12.5 fps and 5.3 GB at 25 fps, on top of what the video needs. When it does not fit, the node turns the cache off, says so in the console and makes the video in Exact mode. Versions before 0.2.17 went on and could fill the card and the RAM.
+
 ## How it works
 
 The inspiration was [LiteCa by Mian-Heng Shan et al.](https://arxiv.org/abs/2612.06318) and the [Tela implementation for MiniMax-H3](https://github.com/sfumato-ai/tela/blob/main/native/src/models/h3/dit_liteca.cpp). MAGI-2 uses manifold-constrained hyper-connections (mHC). This implementation uses those stream-mixing matrices to build its own approximation.
