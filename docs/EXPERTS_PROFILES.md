@@ -73,7 +73,7 @@ The **per-expert** EntroPacks (`entropack_perexpert_*`) keep the experts in anot
 4. **Look at the clips it made.** The first half shows your style. If they do not look like the style you want, describe it better and make the file again.
 5. Press **R** and choose the file in *Use Experts Profile*.
 
-You do this once per style. After that you only need the file, and you can share it.
+This is a **calibration**, not a training, but it can take a while: 23 minutes on an RTX 5090 with EntroPack 3.4b, longer on a slower PC. You do it once per style. After that you only need the file, and you can share it.
 
 ### Your own scenes
 
