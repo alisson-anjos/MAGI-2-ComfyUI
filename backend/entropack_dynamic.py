@@ -212,7 +212,6 @@ class DynamicEntroPackSlabReader:
         self.vram_cache_bytes = int(vram_cache_bytes)
         self.prefetch_next_step: bool = True
         self._telemetry_cb = None
-        self._routing_ctx = None
         self.tier_picks: list[int] = [0] * len(readers)
         self._grouped_mm = ref._grouped_mm
         self._build_tile_table = ref._build_tile_table
@@ -246,22 +245,6 @@ class DynamicEntroPackSlabReader:
             r.close()
 
     def begin_layer(self, li: int) -> bool:
-        # If a prompt-matched routing embedding prior is active, proactively prefetch the
-        # top predicted slabs from the highest tier before routing runs!
-        ctx = self._routing_ctx
-        if ctx is not None and ctx.mode == "apply" and ctx.slab_prior is not None:
-            li_pos = int(li) - 2
-            if 0 <= li_pos < ctx.slab_prior.shape[0]:
-                row = ctx.slab_prior[li_pos]
-                top_k_slabs = min(8, len(row))
-                top_idx = sorted(range(len(row)), key=lambda i: float(row[i]), reverse=True)[:top_k_slabs]
-                gu_p = f"block.layers.{li}.mlp.moe_mlp.W_gate_up.ep_slab_"
-                dn_p = f"block.layers.{li}.mlp.moe_mlp.W_down.ep_slab_"
-                keys = []
-                for s in top_idx:
-                    keys.append(f"{gu_p}{s:03d}")
-                    keys.append(f"{dn_p}{s:03d}")
-                self.readers[-1].prefetch_slabs(keys)
         return False
 
     def prefetch_layer_slabs(self, li: int, max_slabs: int = 4) -> None:
@@ -352,44 +335,7 @@ class DynamicEntroPackSlabReader:
         if not active_jobs:
             return out
 
-        ctx = self._routing_ctx
-        if ctx is not None and ctx.mode == "record":
-            exp_masses_heads = []
-            for pos, h in enumerate(active_heads):
-                csum_h = weights_sq_cumsum[h]
-                c_list = counts_by_head[h]
-                m256 = []
-                off = 0
-                for n in c_list:
-                    if n:
-                        m256.append(float(csum_h[off + n - 1].item() - (csum_h[off - 1].item() if off > 0 else 0.0)))
-                        off += n
-                    else:
-                        m256.append(0.0)
-                exp_masses_heads.append(m256)
-            ctx.record_layer_experts(
-                li,
-                head_start=head_start,
-                active_heads=active_heads,
-                expert_masses_by_head=exp_masses_heads,
-                num_slabs=16 * slabs_per_head,
-                slab_masses={gs: mv for gs, mv in zip(global_slabs, masses)},
-            )
-
-        eff_masses = masses
-        if ctx is not None and ctx.mode == "apply" and ctx.slab_prior is not None and ctx.prior_strength > 0.0:
-            li_pos = int(li) - 2
-            if 0 <= li_pos < ctx.slab_prior.shape[0]:
-                prior_row = ctx.slab_prior[li_pos]
-                live_sum = sum(masses) or 1.0
-                alpha = max(0.0, min(1.0, float(ctx.prior_strength)))
-                eff_masses = []
-                for gs, mv in zip(global_slabs, masses):
-                    p_val = float(prior_row[gs]) if gs < len(prior_row) else 0.0
-                    eff_masses.append((1.0 - alpha) * (mv / live_sum) + alpha * p_val)
-
-        eff_budget = float(ctx.target_avg_bpp) if (ctx is not None and ctx.target_avg_bpp is not None) else self.target_bpp
-        chosen_tiers = select_slab_tiers(eff_masses, self.tier_bpps, eff_budget, cached_min_tier=cached_tiers)
+        chosen_tiers = select_slab_tiers(masses, self.tier_bpps, self.target_bpp, cached_min_tier=cached_tiers)
         for ti in chosen_tiers:
             self.tier_picks[ti] += 1
 
