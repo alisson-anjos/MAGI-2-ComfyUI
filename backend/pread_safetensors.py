@@ -288,7 +288,7 @@ def _touch_pages(libc, ptr: int, size: int) -> None:
         job.result()
 
 
-def _alloc_exact_pinned_u8(nbytes: int, pin_memory: bool = True) -> torch.Tensor:
+def _alloc_exact_pinned_u8(nbytes: int, pin_memory: bool = True, *, populate: bool = False) -> torch.Tensor:
     """Allocate exact-size page-aligned pinned uint8 buffer without PyTorch 2.x power-of-2 bloat."""
     global _EXACT_PIN_WARNED
     need = int(nbytes)
@@ -308,7 +308,7 @@ def _alloc_exact_pinned_u8(nbytes: int, pin_memory: bool = True) -> torch.Tensor
                 )
                 if ptr and ptr != _MMAP_MAP_FAILED:
                     ptr_int = int(ptr)
-                    if FILL_FIRST:
+                    if populate or FILL_FIRST:
                         _touch_pages(libc, ptr_int, alloc_bytes)
                     torch.cuda.current_device()
                     err = int(cudart.cudaHostRegister(ctypes.c_void_p(ptr_int), ctypes.c_size_t(alloc_bytes), 0))
@@ -363,7 +363,7 @@ def _empty_pinned(shape, dtype: torch.dtype, pin_memory: bool) -> torch.Tensor:
     return torch.empty(shape, dtype=dtype, device="cpu")
 
 
-def alloc_exact_pinned(shape, dtype: torch.dtype, pin_memory: bool = True) -> torch.Tensor:
+def alloc_exact_pinned(shape, dtype: torch.dtype, pin_memory: bool = True, *, populate: bool = False) -> torch.Tensor:
     """Allocate a pinned CPU tensor avoiding PyTorch's power-of-2 pinned-RAM over-allocation (>= 16 MiB)."""
     numel = math.prod(shape) if shape else 1
     if numel <= 0:
@@ -375,7 +375,7 @@ def alloc_exact_pinned(shape, dtype: torch.dtype, pin_memory: bool = True) -> to
         and (sys.platform == "linux" or os.name == "nt")
         and torch.cuda.is_available()
     ):
-        u8 = _alloc_exact_pinned_u8(nbytes, pin_memory=True)
+        u8 = _alloc_exact_pinned_u8(nbytes, pin_memory=True, populate=populate)
         return u8.view(dtype).reshape(shape)
     return _empty_pinned(shape, dtype, pin_memory)
 

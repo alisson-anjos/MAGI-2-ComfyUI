@@ -172,6 +172,8 @@ class DynamicEntroPackSlabReader:
             )
             for tp in resolved_paths
         ]
+        for reader in readers:
+            reader._decode_budget //= n_tiers
         readers.sort(key=lambda r: float(r.target_bpp))
 
         # Validate slab interchangeability: identical chunk_experts & permutation flag
@@ -228,6 +230,10 @@ class DynamicEntroPackSlabReader:
 
     def stats(self) -> dict[str, Any]:
         return {
+            "decode_hits": sum(r.decode_hits for r in self.readers),
+            "decode_misses": sum(r.decode_misses for r in self.readers),
+            "decode_plans": sum(len(r._decode_cache) for r in self.readers),
+            "decode_plan_bytes": sum(r._decode_bytes for r in self.readers),
             "vram_hits": sum(r.vram_hits for r in self.readers),
             "ram_hits": sum(r.ram_hits for r in self.readers),
             "ssd_reads": sum(r.ssd_reads for r in self.readers),

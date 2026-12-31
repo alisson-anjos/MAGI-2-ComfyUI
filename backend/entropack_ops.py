@@ -223,6 +223,17 @@ def _read_safetensors_header(path: Path) -> tuple[int, dict[str, Any], dict[str,
 LATER_STEPS = 3  # after the first step, look this many times further ahead: the disk then works while the card calculates
 
 
+def _plan_bytes(ct: Any) -> int:
+    """Count the separate CUDA tables retained by EntroPack 0.1.10, excluding slab views."""
+    layout = getattr(ct, "buffers", {}).get("layout")
+    cached = getattr(layout, "_lattice_rans_decode_plan", None)
+    if not isinstance(cached, tuple) or len(cached) != 2:
+        # Conservative charge for other EntroPack versions.
+        return 64 << 10
+    return sum((t.nbytes + 511) // 512 * 512
+               for t in getattr(cached[1], "__dict__", {}).values() if isinstance(t, Tensor)) or (64 << 10)
+
+
 class EntroPackSlabReader:
     """Low-overhead streaming reader & GPU decoder for ``magi2_entropack_v1``.
 
@@ -270,9 +281,13 @@ class EntroPackSlabReader:
         self._alloc_exact_pinned = None
         if self.pin_memory:
             try:
+                from functools import partial
                 from .pread_safetensors import alloc_exact_pinned
 
-                self._alloc_exact_pinned = alloc_exact_pinned
+                # Prepare Linux pages in parallel before CUDA registers them,
+                # independently of whether weights survive between generations.
+                populate = os.getenv("MAGI2_EP_POPULATE", "1") != "0"
+                self._alloc_exact_pinned = partial(alloc_exact_pinned, populate=populate)
             except Exception:
                 pass
         self.io_threads = max(1, int(io_threads))
@@ -362,6 +377,19 @@ class EntroPackSlabReader:
         self._gpu_slab: dict[Any, Tensor] = {}
         # Parsed CompressedTensor header cache keyed by UNIQUE slab key (never (role, nbytes, ptr)!)
         self._ep_meta_cache: dict[str, tuple[dict[str, Any], int, tuple[int, ...], torch.dtype]] = {}
+        # EntroPack stores validated geometry and CUDA lookup tables on the
+        # layout view. Keep that view alive only for the same immutable slab
+        # in the same allocation. Never share plans between readers/tiers.
+        self._decode_cache: dict[str, tuple[int, int, Any, Any, int]] = {}
+        try:
+            self._decode_limit = max(0, int(os.getenv("MAGI2_EP_PLAN_LIMIT", "10000")))
+        except ValueError:
+            self._decode_limit = 10000
+        self._decode_bytes = 0
+        self._decode_budget = 0
+        if self.device.type == "cuda" and self._decode_limit:
+            self._decode_budget = min(512 << 20, torch.cuda.get_device_properties(self.device).total_memory // 64)
+        self.decode_hits = self.decode_misses = 0
         self._ct_parse_fn = None
         self._ct_views_fn = None
         self._ct_parse_dtype_fn = None
@@ -437,6 +465,10 @@ class EntroPackSlabReader:
 
     def stats(self) -> dict[str, int]:
         return {
+            "decode_hits": self.decode_hits,
+            "decode_misses": self.decode_misses,
+            "decode_plans": len(self._decode_cache),
+            "decode_plan_bytes": self._decode_bytes,
             "vram_hits": self.vram_hits,
             "ram_hits": self.ram_hits,
             "ssd_reads": self.ssd_reads,
@@ -446,6 +478,8 @@ class EntroPackSlabReader:
         }
 
     def clear_vram_cache(self) -> None:
+        self._decode_cache.clear()
+        self._decode_bytes = 0
         self._vram_cache.clear()
         self._vram_used = 0
 
@@ -489,6 +523,8 @@ class EntroPackSlabReader:
         self._leaving.clear()
         self._staging.clear()
         self._queued.clear()
+        self._decode_cache.clear()
+        self._decode_bytes = 0
         self._vram_cache.clear()
         self._vram_used = 0
         self._gpu_slab.clear()
@@ -842,6 +878,11 @@ class EntroPackSlabReader:
     def _get_gpu_slot(self, role: Any, nbytes: int) -> Tensor:
         cap = self._gpu_slab.get(role)
         if cap is None or cap.numel() < nbytes:
+            if cap is not None:
+                # Views would otherwise keep retired high-water buffers alive.
+                ptr = cap.data_ptr()
+                for key in [k for k, entry in self._decode_cache.items() if entry[0] == ptr]:
+                    self._decode_bytes -= self._decode_cache.pop(key)[4]
             alloc_n = max(nbytes, int(nbytes * 1.05))
             cap = torch.empty(alloc_n, dtype=torch.uint8, device=self.device)
             self._gpu_slab[role] = cap
@@ -904,6 +945,23 @@ class EntroPackSlabReader:
         return cfg
 
     def _decompress_gpu_blob(self, key: str, blob_gpu: Tensor, is_non_moe: bool = False) -> Tensor:
+        cfg = self._cfg_for_key(key, is_non_moe=is_non_moe)
+        cache = self._decode_cache
+        use_cache = self._decode_limit and blob_gpu.is_cuda
+        if use_cache:
+            ptr = blob_gpu.data_ptr()
+            stream = torch.cuda.current_stream(blob_gpu.device).cuda_stream
+            entry = cache.get(key)
+            if entry is not None:
+                addr, owner, config, saved, size = entry
+                if (addr == ptr and owner == stream and config is cfg
+                        and saved.entropack_quant_state.numel() == blob_gpu.numel()
+                        and saved.device == blob_gpu.device):
+                    self.decode_hits += 1
+                    return self._ep.decompress(saved, cfg)
+                del cache[key]
+                self._decode_bytes -= size
+            self.decode_misses += 1
         parsed = self._ep_meta_cache.get(key)
         if parsed is not None and self._ct_views_fn is not None:
             meta, offset, shape, dt = parsed
@@ -918,8 +976,13 @@ class EntroPackSlabReader:
             ct.validate()
         else:
             ct = self._ep.CompressedTensor.from_state_dict({"entropack_quant_state": blob_gpu})
-        cfg = self._cfg_for_key(key, is_non_moe=is_non_moe)
-        return self._ep.decompress(ct, cfg)
+        output = self._ep.decompress(ct, cfg)
+        if use_cache and len(cache) < self._decode_limit:
+            size = _plan_bytes(ct)
+            if self._decode_bytes + size <= self._decode_budget:
+                cache[key] = (ptr, stream, cfg, ct, size)
+                self._decode_bytes += size
+        return output
 
     def _stage_slab_h2d(self, key: str, role: Any, stream: torch.cuda.Stream | None = None) -> tuple[bool, Tensor]:
         """Return ``(from_vram_cache, gpu_uint8_blob)`` for ``key``."""
@@ -1680,6 +1743,9 @@ class EntroPackMagi2Wrapper:
         self.reader.vram_cache_bytes = 0
         if hasattr(self, "telemetry"):
             self.telemetry.vram_cache_bytes = 0
+        # OOM recovery: do not grow the plan cache again on the retry.
+        for reader in getattr(self.reader, "readers", (self.reader,)):
+            reader._decode_limit = 0
         self.reader.clear_vram_cache()
         if self.device.type == "cuda":
             torch.cuda.empty_cache()
