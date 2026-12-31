@@ -85,6 +85,7 @@ For one clip with 8 or more steps, try **mHC Cache (EntroPack, experimental)** i
 | make videos from several prompts at once | [`t2v_multi_prompt_batch.json`](examples/t2v_multi_prompt_batch.json) |
 | generate two seeds in one EntroPack pass | [Two-clip workflow](examples/t2v_entropack_batch2.json) · [RTX 4090 measurements](docs/BENCHMARKS.md#two-seeds-in-one-pass-on-an-rtx-4090) |
 | use EntroPack + Mixed-BPP Builder (8 steps) | [`t2v_entropack_builder_6step.json`](examples/t2v_entropack_builder_6step.json) *(run `python install_entropack.py` first)* |
+| change the style with a small profile file, without a LoRA | [Use a profile](examples/t2v_experts_profile.json) · [make a profile](examples/create_experts_profile.json) · [Guide](docs/EXPERTS_PROFILES.md) |
 | fast 720p (`1280×720`, 10s, Spark 30% + EntroPack) | [`t2v_entropack_720p_spark.json`](examples/t2v_entropack_720p_spark.json) |
 
 Files that end in `_api.json` are for scripts, not for the ComfyUI window.
