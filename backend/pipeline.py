@@ -1534,6 +1534,7 @@ def sample_latents(
     print(f"[MAGI2-W4A8] Denoising {tok_desc} tokens (batch={batch_n}, prompts={len(seqs_unique)}) ...", flush=True)
     if _is_ep:
         wrapper.reader.long_video = max(seq_lens) > 60000
+        wrapper.telemetry.attention, wrapper.telemetry.tokens = str(attention_backend), int(max(seq_lens))
     auto = swap.vram_preset != "Manual"
     if local_seconds is not None:
         if batch_n > 1 or cache_mode != "Off (Exact)" or device.type != "cuda":

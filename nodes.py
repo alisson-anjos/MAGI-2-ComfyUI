@@ -1337,6 +1337,9 @@ class MAGI2Sampler:
         except ImportError:
             pass
 
+        step_times: list[float] = []
+        step_began: list[float | None] = [None]
+
         def _on_progress(cur: int, total: int, preview=None) -> None:
             if pbar is not None:
                 if preview is not None:
@@ -1344,11 +1347,18 @@ class MAGI2Sampler:
                 else:
                     pbar.update_absolute(cur, total)
             if emit and total > 0:
-                elapsed = time.time() - t0
-                rate = cur / elapsed if elapsed > 0.1 else 0.0
-                eta = (total - cur) / rate if rate > 0 else None
+                from .backend.times import remaining
+
+                now = time.time()
+                elapsed = now - t0
                 step_num = min(int(steps), max(1, (cur - 1) // 40 + 1))
                 layer_num = ((max(1, cur) - 1) % 40) + 1
+                if cur <= 1 or step_began[0] is None:  # what comes before the first layer is not part of a step
+                    step_began[0] = now
+                while cur >= 40 * (len(step_times) + 1):
+                    step_times.append(now - step_began[0])
+                    step_began[0] = now
+                eta = remaining(step_times, now - step_began[0], (cur % 40) / 40, int(steps))
                 v_cur, v_peak = gpu_vram_gb()
                 notify(
                     unique_id,
@@ -1360,6 +1370,7 @@ class MAGI2Sampler:
                     layer=layer_num,
                     elapsed_s=round(elapsed, 1),
                     eta_s=round(eta, 1) if eta is not None else None,
+                    eta_is_high=not step_times,
                     vram_cur_gb=v_cur,
                     vram_peak_gb=v_peak,
                 )

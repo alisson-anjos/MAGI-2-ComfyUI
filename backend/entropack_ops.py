@@ -329,6 +329,7 @@ class EntroPackSlabReader:
         self.vram_hits: int = 0
         self.ram_hits: int = 0
         self.ssd_reads: int = 0
+        self.disk_bytes: int = 0  # everything read from the disk, also ahead of time
         self._telemetry_cb = None
 
         # Background parallel pread pool & bounded in-flight prefetch futures
@@ -403,6 +404,7 @@ class EntroPackSlabReader:
             "vram_hits": self.vram_hits,
             "ram_hits": self.ram_hits,
             "ssd_reads": self.ssd_reads,
+            "disk_bytes": self.disk_bytes,
             "vram_used_bytes": self._vram_used,
             "ram_used_bytes": self._ram_used,
         }
@@ -734,8 +736,9 @@ class EntroPackSlabReader:
                 with self._lock:
                     self._ram_used -= nbytes
             raise
-        if keep:
-            with self._lock:
+        with self._lock:
+            self.disk_bytes += nbytes
+            if keep:
                 self._ram_cache[key] = blob
         return blob
 
@@ -1236,6 +1239,10 @@ class EntroPackMagi2Wrapper:
         self._orig_linear_forwards: dict[tuple[int, str], Any] = {}
         self._install_wrappers()
 
+    def _step_stats(self) -> dict[str, int]:
+        """What was read since this step began."""
+        return {k: v - self._stats_before.get(k, 0) for k, v in self.reader.stats().items()}
+
     def _add_layer_ssd(self, dt_ms: float, nbytes: int) -> None:
         self._layer_ssd_ms += dt_ms
         self._layer_ssd_bytes += nbytes
@@ -1381,6 +1388,7 @@ class EntroPackMagi2Wrapper:
                     if self.telemetry.enabled and idx == 0:
                         self._step_t0 = time.perf_counter()
                         self.telemetry.begin_step(self._step_idx + 1)
+                        self._stats_before = self.reader.stats()
                     _tl0 = time.perf_counter() if self.telemetry.enabled else 0.0
                     if self.telemetry.enabled:
                         self._layer_ssd_ms = 0.0
@@ -1400,21 +1408,22 @@ class EntroPackMagi2Wrapper:
                         self._unload_layer(idx)
                     if self.telemetry.enabled:
                         _lt_ms = (time.perf_counter() - _tl0) * 1000.0
-                        st = self.reader.stats()
-                        self.telemetry.add(ssd_ms=self._layer_ssd_ms, ssd_bytes=self._layer_ssd_bytes)
+                        st = self._step_stats()
+                        self.telemetry.add(ssd_ms=self._layer_ssd_ms)
                         self.telemetry.record_layer(
                             step_idx=self._step_idx + 1,
                             layer_idx=idx,
                             total_ms=_lt_ms,
                             ssd_ms=self._layer_ssd_ms,
-                            ssd_bytes=self._layer_ssd_bytes,
+                            ssd_bytes=st["disk_bytes"],
                             vram_hits=st["vram_hits"],
                             ram_hits=st["ram_hits"],
                             ssd_reads=st["ssd_reads"],
                         )
                     if self.telemetry.enabled and idx == total - 1 and self._step_t0 > 0.0:
-                        st = self.reader.stats()
+                        st = self._step_stats()
                         self.telemetry.add(
+                            ssd_bytes=st["disk_bytes"],
                             vram_hits=st["vram_hits"],
                             ram_hits=st["ram_hits"],
                             ssd_reads=st["ssd_reads"],
