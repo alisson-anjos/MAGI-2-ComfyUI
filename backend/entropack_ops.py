@@ -990,10 +990,12 @@ class EntroPackSlabReader:
         top_k: int,
         swiglu_fn,
         d_expert: int = 2048,
+        profile=None,
     ) -> Tensor:
         """Execute all active routed MoE experts for layer ``li`` using contiguous slab streaming.
 
         Skips any slab that receives zero routed tokens in the current forward pass.
+        ``profile(hidden, head, first expert, counts, tokens, weights, W_down)``: sees or changes the hidden values, see ``experts_profile``.
         """
         S = x_heads[0].shape[0]
         lH = probs.shape[0]
@@ -1123,6 +1125,7 @@ class EntroPackSlabReader:
                     w_dn = self.decode_slab_gpu(dn_key, role="dn").reshape(cs, D, d_expert)
 
                 slab_tok_total = int(slab_toks.numel())
+                first = int(gu_key.rsplit("_", 1)[1]) % slabs_per_head * cs
                 # Bound per-slab activation peak on long videos (115k-343k tokens) so gu/hid never blow up VRAM.
                 _max_slab_toks = 131072  # 1 GB; smaller parts cost 10 % at 30,000 tokens
                 if self._grouped_mm is not None and self._build_tile_table is not None:
@@ -1131,6 +1134,8 @@ class EntroPackSlabReader:
                         tab, bm = self._build_tile_table(slab_counts, self.device)
                         gu = self._grouped_mm(slab_in, w_gu, tab, bm)
                         hid = swiglu_fn(gu).to(xh.dtype)
+                        if profile is not None:
+                            profile(hid, head_start + h, first, slab_counts, slab_toks, slab_wts, w_dn)
                         slab_out = self._grouped_mm(hid, w_dn, tab, bm)
                         out[:, h].index_add_(0, slab_toks, slab_out.float() * slab_wts[:, None])
                         del slab_in, gu, hid, slab_out
@@ -1151,6 +1156,8 @@ class EntroPackSlabReader:
                                 tab, bm = self._build_tile_table(slab_counts[e_off:e_end], self.device)
                                 gu = self._grouped_mm(c_in, w_gu[e_off:e_end], tab, bm)
                                 hid = swiglu_fn(gu).to(xh.dtype)
+                                if profile is not None:
+                                    profile(hid, head_start + h, first + e_off, slab_counts[e_off:e_end], c_toks, c_wts, w_dn[e_off:e_end])
                                 c_out = self._grouped_mm(hid, w_dn[e_off:e_end], tab, bm)
                                 out[:, h].index_add_(0, c_toks, c_out.float() * c_wts[:, None])
                                 del c_in, gu, hid, c_out
@@ -1165,6 +1172,8 @@ class EntroPackSlabReader:
                             rows = slab_in[off : off + n]
                             gu = rows @ w_gu[le].t()
                             hid = swiglu_fn(gu).to(xh.dtype)
+                            if profile is not None:
+                                profile(hid, head_start + h, first + le, [n], slab_toks[off : off + n], slab_wts[off : off + n], w_dn[le : le + 1])
                             slab_out[off : off + n] = hid @ w_dn[le].t()
                             off += n
                     out[:, h].index_add_(0, slab_toks, slab_out.float() * slab_wts[:, None])
@@ -1188,6 +1197,8 @@ class EntroPackMagi2Wrapper:
     """
 
     stream_cache = None
+    profile = None  # an ExpertsProfile or a ProfileRecorder
+    _profile_ctx = None
 
     def __init__(
         self,
@@ -1435,7 +1446,8 @@ class EntroPackMagi2Wrapper:
                 if not active_heads:
                     return torch.zeros_like(x)
                 x_heads = [x[:, h].contiguous() for h in active_heads]
-                return reader.run_layer_experts(
+                run = self._profiled if self.profile is not None else reader.run_layer_experts
+                return run(
                     li=li,
                     x_heads=x_heads,
                     probs=probs,
@@ -1489,6 +1501,21 @@ class EntroPackMagi2Wrapper:
                 layer.get_submodule(lprefix).forward = fn
                 del self._orig_linear_forwards[(idx, lprefix)]
 
+    def _profiled(self, li: int, x_heads: list[Tensor], num_experts: int, d_expert: int, **rest) -> Tensor:
+        """``run_layer_experts`` with an experts profile, or while one is made."""
+        from .experts_profile import picture_groups
+
+        ctx, more = self._profile_ctx, {}
+        if hasattr(self.profile, "groups"):
+            more["group"] = picture_groups(ctx.sizes, getattr(ctx, "rows", None), self.profile.groups, self.device)
+        self.profile.begin_layer(li, self.device, num_experts, d_expert)
+        try:
+            return self.reader.run_layer_experts(
+                li=li, x_heads=x_heads, num_experts=num_experts, d_expert=d_expert,
+                profile=lambda *args: self.profile.hidden(*args, pictures=ctx.sizes[0], **more), **rest)
+        finally:
+            self.profile.end_layer()
+
     def _install_wrappers(self) -> None:
         import time
 
@@ -1496,10 +1523,14 @@ class EntroPackMagi2Wrapper:
 
         from .long_video import dense_mlp_forward, moe_mlp_forward
 
+        def moe_forward(mlp, x, ctx):
+            self._profile_ctx = ctx
+            return moe_mlp_forward(mlp, x, ctx)
+
         total = len(self.model.block.layers)
         for i, layer in enumerate(self.model.block.layers):
             # in parts: at once, the last layers of a 5 s video at 896x512 need 13 GB
-            layer.mlp.forward = MethodType(moe_mlp_forward if hasattr(layer.mlp, "moe_mlp") else dense_mlp_forward, layer.mlp)
+            layer.mlp.forward = MethodType(moe_forward if hasattr(layer.mlp, "moe_mlp") else dense_mlp_forward, layer.mlp)
             orig_fwd = layer.forward
 
             def _make(idx: int, fn):

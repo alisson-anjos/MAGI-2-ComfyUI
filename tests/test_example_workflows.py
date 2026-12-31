@@ -53,14 +53,16 @@ def main() -> int:
 
     class_map = mod.NODE_CLASS_MAPPINGS
     wf_files = sorted(EXAMPLES.glob("*.json"))
-    assert len(wf_files) == 24, f"Expected 24 example workflows, found {len(wf_files)}"
+    assert len(wf_files) == 30, f"Expected 30 example workflows, found {len(wf_files)}"
     # Audit dropdowns with the example checkpoints available even on CPU-only CI.
     paths = sys.modules[mod.__name__ + ".backend.paths"]
     discover = paths.discover_models
 
     def example_files(kind):
         if kind == "model":
-            return {name: Path(name) for name in ("qtip_2bit_sharded", "entropack_2b_unified.safetensors")}
+            return {name: Path(name) for name in ("qtip_2bit_sharded", "entropack_2b_unified.safetensors", "entropack_1.7b_sharded")}
+        if kind == "experts_profile":
+            return {"anime.safetensors": Path("anime.safetensors")}
         return discover(kind)
 
     with patch.object(paths, "discover_models", example_files):
