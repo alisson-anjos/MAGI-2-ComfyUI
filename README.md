@@ -91,9 +91,9 @@ Files that end in `_api.json` are for scripts, not for the ComfyUI window.
 
 | | Size | Steps |
 | --- | --- | --- |
-| First tries | 640×352 | 16, or 6 with the LoRA |
-| Good quality | 896×512 | 16, or 8 with the LoRA |
-| Best detail, slowest | 1280×720 | 16, or 8 with the LoRA |
+| First tries | 640×352 | 8, or 6 with the LoRA |
+| Good quality | 896×512 | 8 |
+| Best detail, slowest | 1280×720 | 8 or more |
 
 The panel in the sampler shows the time before you start, once you have made a first video, and a moving preview after every step, so you can stop a video that goes wrong. Updated from an older version? Run `python download_models.py --preview` once for a sharp preview (44 MB).
 

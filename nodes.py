@@ -1212,7 +1212,7 @@ class MAGI2Sampler:
                 "positive": ("MAGI2_COND",),
                 "latent_image": ("MAGI2_LATENT",),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
-                "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
+                "steps": ("INT", {"default": 8, "min": 1, "max": 32}),
                 "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_shifted", "tooltip": "UniPC2 BH2 shifted uses the model's own schedule, like euler. LogSNR can cause ghosting with few steps. Keep magi2_shifted and disconnect SIGMAS."}),
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
@@ -1266,7 +1266,7 @@ class MAGI2Sampler:
         positive: dict,
         latent_image: dict,
         seed: int = 42,
-        steps: int = 16,
+        steps: int = 8,
         sampler_name: str = "euler",
         scheduler: str = "magi2_shifted",
         speed_mode: str = "Exact",

@@ -357,7 +357,7 @@ def recommend_config(
     if picked_quant.startswith("Ternary"):
         warnings.append("Ternary has less fine detail. QTIP-1.5-Mix is a smaller download (105 GiB) and keeps more of it.")
     if not has_dmd2:
-        warnings.append("No DMD2 LoRA found in models/loras/. Download the updated 109 MB g0042 LoRA for 6 to 8 steps, or use 16 steps without LoRA.")
+        warnings.append("No DMD2 LoRA found in models/loras/. Download the updated 109 MB g0042 LoRA for 6 to 8 steps, or use 8 steps without LoRA.")
     if not hw.get("has_qwen", True):
         warnings.append("Missing Qwen3.5-27B text encoder in models/text_encoders/.")
     if not hw.get("has_turbo_vae", True) or not hw.get("has_ear_vae", True):
@@ -402,7 +402,7 @@ def recommend_config(
         f"Goal: {goal}",
         f"Recommended Quant: {picked_quant} [{storage_mode}]",
         f"Load Model: ram_gb=0 (automatic, {ram_gb:g} GB now), vram_preset={vram_preset}, direct_io=True, prefetch=True",
-        f"Sampler: {width}x{height}, steps={steps} (DMD2 109 MB g0042) | 16 (no LoRA), attention={attention_backend}, v_shift=7.0, a_shift=3.0",
+        f"Sampler: {width}x{height}, steps={steps} (DMD2 109 MB g0042) | 8 (no LoRA), attention={attention_backend}, v_shift=7.0, a_shift=3.0",
         f"Decode: tile_size={tile_size} (automatic)",
         f"Download: {qinfo['download_cmd']}",
     ]
@@ -454,7 +454,7 @@ def with_estimate(hw: dict[str, Any], rec: dict[str, Any], width: int = 0, heigh
     if 0.0 < disk < 2.0:
         warnings.append(f"The disk with the models reads {disk:g} GB/s. An NVMe SSD makes every step much faster.")
     lines = [
-        f"Sampler: {width}x{height}, steps={rec['steps']} with LoRA | 16 without, attention={rec['attention_backend']}, v_shift=7.0, a_shift=3.0"
+        f"Sampler: {width}x{height}, steps={rec['steps']} with LoRA | 8 without, attention={rec['attention_backend']}, v_shift=7.0, a_shift=3.0"
         if line.startswith("Sampler:") else line for line in rec["summary_text"].split("\n")
     ]
     where = "measured on this PC" if best["from_runs"] else "estimate" if best["measured"] else "rough estimate, press Measure Speed"

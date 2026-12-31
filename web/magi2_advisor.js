@@ -114,7 +114,7 @@ function shareText(data) {
   if (speed.disk_gb_s) lines.push(`Speed: disk ${speed.disk_gb_s} GB/s, card ${speed.card_tflops ?? "?"} TFLOPS`);
   lines.push("", "My settings", ...settingsText(), "", "Suggested",
     `Model: ${rec.quant_label}, ram_gb 0 (automatic), vram_preset ${rec.vram_preset}`,
-    `Sampler: ${rec.steps} steps with LoRA (16 without), attention ${rec.attention_backend}`,
+    `Sampler: ${rec.steps} steps with LoRA (8 without), attention ${rec.attention_backend}`,
     `Decode: tile_size ${rec.tile_size}`);
   if (est) {
     lines.push("", `Time for ${rec.width}x${rec.height}, ${rec.video_seconds} s at ${rec.fps} fps: about ${duration(est.seconds)} (${est.from_runs ? "from my runs" : est.measured ? "estimate" : "rough estimate"})`,
@@ -171,7 +171,7 @@ function applyRecommendationToGraph(rec) {
       changed = setWidget(n, "seconds", rec.video_seconds) || changed;
       changed = setWidget(n, "fps", rec.fps) || changed;
     } else if (n.type === "MAGI2Sampler") {
-      changed = setWidget(n, "steps", hasLora(n) ? rec.steps : 16) || changed;
+      changed = setWidget(n, "steps", hasLora(n) ? rec.steps : 8) || changed;
       changed = setWidget(n, "attention_backend", rec.attention_backend) || changed;
       changed = setWidget(n, "video_shift", rec.video_shift) || changed;
       changed = setWidget(n, "audio_shift", rec.audio_shift) || changed;
@@ -293,7 +293,7 @@ app.registerExtension({
           ["attention", rec.attention_backend || "Default"],
           ["tile_size", (rec.tile_size ?? -1) < 0 ? "automatic" : String(rec.tile_size)],
           ["resolution", `${rec.width}×${rec.height}`],
-          ["steps", `${rec.steps} with LoRA, 16 without`],
+          ["steps", `${rec.steps} with LoRA, 8 without`],
         ];
         elGrid.innerHTML = kvs.map(([k, v]) => `<div class="m2a-kv"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
         elCmd.textContent = rec.download_cmd || "";
@@ -383,7 +383,7 @@ app.registerExtension({
         };
       }
 
-      // Apply can switch from 6 to 16 steps without a LoRA. Also catch edits
+      // Apply can switch from 6 to 8 steps without a LoRA. Also catch edits
       // made directly on the sampler and workflows loaded after this panel.
       const draw = node.onDrawForeground;
       let refreshTimer = setTimeout(fetchAdvice, 150);

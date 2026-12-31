@@ -285,10 +285,10 @@
       "widgets_values": [
         42,
         "fixed",
-        16,
+        8,
         "unipc2_bh2_shifted",
         "magi2_shifted",
-        "Balanced (1.5x)",
+        "Exact",
         true,
         8,
         7.0,

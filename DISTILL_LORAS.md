@@ -1,4 +1,4 @@
-# Fast LoRA: 6 to 8 steps instead of 16
+# Fast LoRA: video in 6 steps
 
 **For 8 steps without a LoRA**, see [UniPC2 for MAGI-2](README.md#8-steps-without-a-dmd-lora). The LoRA was trained on the model's own schedule: use `euler` or `unipc2_bh2_shifted`, with `scheduler` on `magi2_shifted`.
 
@@ -74,12 +74,13 @@ With 4 steps, fast movement leaves ghosts, and a person can appear twice.
 | Ghosts, or a person appears twice | Too few steps for fast movement | Use 6 steps, or 8 for detail |
 | Coloured stains, or a mosaic along the edges | The LoRA in layers 0, 1, 38 and 39. The first g0042 file (176 MB) still has them | Download the file again, or update the nodes and keep `skip_layers` at `auto` |
 | Dark picture with little colour, using v4 | v4 gives darker pictures than v3 in our first tests | Use v3 |
-| Coloured bands | The ternary model together with the LoRA | Use QTIP 2-bit, or run ternary with 16 steps and no LoRA |
-| Less detail than expected | 6 steps | Use 8 steps, or 16 without the LoRA |
+| Coloured bands | The ternary model together with the LoRA | Use QTIP 2-bit, or run ternary with 8 steps or more and no LoRA |
+| Less detail than expected | 6 steps | Use 8 steps, with or without the LoRA |
 
 `skip_layers` is an option of *MAGI-2 · Load LoRA*. `auto` leaves the four layers out for the v3 and v4 files, and `none` uses every layer.
 
 ## Good to know
 
 - The file name says "4-6step" because that is what it was trained for. Use 6 or more.
-- For the best quality, use 16 steps without the LoRA.
+- Keep `strength` at 1.0. At 2.0 with 4 steps, colours spread over walls, floors and clothes in our tests.
+- The workflows without the LoRA use UniPC2 with 8 steps. More steps can give more detail and take longer.
