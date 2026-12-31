@@ -1605,19 +1605,24 @@ def sample_latents(
             free_gb -= mhc_cache.copy_gb(tokens)
         fitting = cache_that_fits(vram_cache_gb, free_gb, tokens, batch_n)
         in_ram = batch_n == 1 and cache_mode == "Off (Exact)" and (memory_needed(tokens) > free_gb or local is not None)
+        on_card = False
+        state_gb = 0.0
+        ep_extra = (3.5 if _is_ep else 0.0) + (1.0 if profile is not None else 0.0)
         if in_ram:
             state_gb = tokens * 24576 * 2 / 2**30
-            on_card = long_video.needed_gb(tokens) + state_gb + 2.0 <= free_gb
+            on_card = long_video.needed_gb(tokens) + state_gb + 2.0 + ep_extra <= free_gb
             run_model[0] = long_video.enable(model, device if on_card else None)
             # the common weights of all layers are waited for in every step, so they get the room that is left
-            fitting = min(vram_cache_gb, max(0.0, free_gb - long_video.needed_gb(tokens) - state_gb - 4.0)) if on_card else 0.0
+            fitting = min(vram_cache_gb, max(0.0, free_gb - long_video.needed_gb(tokens) - state_gb - 4.0 - ep_extra)) if on_card else 0.0
             if not on_card:
                 wrapper.keep_ram_free(tokens * 24576 * 2)
             epb, tchunk = min(epb, 64), 4096  # there is room now, and small parts would be slow
             wrapper.set_part_sizes(epb, tchunk)
             print("[MAGI2-W4A8] Long video: computed in parts" + ("" if on_card else f", and {state_gb:.0f} GB of working memory go to RAM. It fits, but every step takes longer"), flush=True)
         if _is_ep:  # EntroPack unpacks 64 whole experts at a time, two parts under way
-            fitting = max(0.0, min(fitting, float(int(free_gb - (long_video.needed_gb(tokens) if in_ram else memory_needed(tokens)) - 5.5))))
+            base_vram = (long_video.needed_gb(tokens) + (state_gb if on_card else 0.0)) if in_ram else memory_needed(tokens)
+            prof_extra = 1.0 if profile is not None else 0.0
+            fitting = max(0.0, min(fitting, float(int(free_gb - base_vram - 5.5 - prof_extra - (2.0 if on_card else 0.0)))))
         needed = long_video.needed_gb(tokens) if in_ram else memory_needed(tokens, batch_n)
         if needed > free_gb:
             print(
