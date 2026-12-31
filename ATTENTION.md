@@ -17,10 +17,14 @@ All of them need about 1.8–2.0 GB of temporary VRAM at this size. Default need
 
 ### End-to-end ComfyUI video check (RTX 4090)
 
-Real ComfyUI render (`entropack_perexpert_3.4b_sharded`, `1024×576`, `5.0 s @ 25 fps`, `8 steps`, `seed=42`, `--ram-gb 100` streaming `101 GB/step` from SSD):
+Exact 4-way A/B on the same model (`entropack_perexpert_3.4b_sharded`, `1024×576`, `5.0 s @ 25 fps`, `8 steps`, `seed=42`, `--ram-gb 100` streaming `101 GB/step` from SSD):
 
-- **`Default` + `BF16 (Exact)`** (reference on same pod, `perexpert_3b`): **`98.6 s/step`** (`14m19s` warm), `16.45 GiB` VRAM
-- **`Mamad Attention` + `INT8 (Fast)`** (`perexpert_3.4b`): **`59.7 s/step`** (`7m58s` warm / `9m26s` cold), **`16.45 GiB` VRAM** (`-38.9 s/step`, clean video + stereo audio)
+| Mode | Warm Step | Total *cold* (incl. decode) | Speedup | Peak VRAM |
+| --- | ---: | ---: | ---: | ---: |
+| `Default` + `BF16 (Exact)` | `97.9 s/step` | `14m20s` | `1.00×` | `16.45 GiB` |
+| **`Mamad Attention` + `BF16 (Exact)`** | **`68.5 s/step`** | **`10m30s`** | **`1.43×`** (`-29.4 s/st`) | `16.45 GiB` |
+| **`Mamad Attention` + `INT8 (Fast)`** | **`59.7 s/step`** | **`9m30s`** | **`1.64×`** (`-38.2 s/st`) | `16.45 GiB` |
+| **`Spark 30%` (`Kitchen`) + `INT8 (Fast)`** | **`59.5 s` w. / `52.6 s/step`** | **`8m45s`** | **`1.86×`** *sparse* (`-45.3 s/st`) | `16.45 GiB` |
 
 ### Earlier RTX 5090 single-layer check (QTIP-1.5-Mix, 1280×720, 5 s)
 

@@ -55,6 +55,16 @@ python install_entropack.py
 
 *(What it installs: `numpy>=1.23`, `dahuffman>=0.4`, `cupy-cuda12x<14` for CUDA 12.x or `cupy-cuda13x>=14` for CUDA 13.x, and `entropack` with `--no-deps`. You do **not** need this for QTIP, W4A8 or Ternary. See [docs/ENTROPACK.md](docs/ENTROPACK.md).)*
 
+### Per-Expert EntroPack & Mamad Attention (v0.2.18+)
+
+- **Per-Expert EntroPack** (`chunk=32`, `non_moe=8.0b`) gives more bits to the heaviest routed experts and fewer to the rest, cutting routed error vs uniform EntroPack at the same disk size. All 4 validated tiers are on [Hugging Face `main`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main):
+  - `1.8b` (`124 GB`): `python download_models.py --quant entropack-pe-1.8b`
+  - `2.2b` (`147 GB`): `python download_models.py --quant entropack-pe-2.2b`
+  - `3b` (`193 GB`): `python download_models.py --quant entropack-pe-3b`
+  - `3.4b` (`217 GB`): `python download_models.py --quant entropack-pe-3.4b`
+- **Optional `INT8 (Fast)` MoE (`MAGI2LoadModel` → `entropack_compute`):** runs EntroPack experts on INT8 Tensor Cores on RTX 40/50 cards.
+- **`Mamad Attention` (new default):** bundles native precompiled CUDA INT8 attention kernels with exact learned sinks from [ComfyUI-MAGI2-Mamad](https://github.com/mamad8c/ComfyUI-MAGI2-Mamad) (`~2.6–2.9×` faster attention on RTX 30/40/50 & A100, Linux & Windows, zero extra installs; auto-falls back to `Flash H8` on other cards). Details, study & benchmarks: [Quantization Study](docs/QUANTIZATION_STUDY.md#per-expert-entropack-4-layer-exp-9-l02-l10-l20-l36-vs-bf16) · [EntroPack Guide](docs/ENTROPACK.md#per-expert-entropack) · [Attention Options](ATTENTION.md).
+
 > **EntroPack 1.7b: generate at 720p or larger** (`1280×720`, or `720×1280` for portrait). Below that, this version shows many artifacts.
 
 The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SETUP_GUIDE.md).

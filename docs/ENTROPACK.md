@@ -249,8 +249,12 @@ The `entropack_perexpert_*` models (`chunk=32`, `non_moe=8.0b`, `gu_rdo=2`) give
 | `perexpert_1.8b` | RTX 5090 (`80G` cap) | `Default` / `BF16` | `68.1 s` | `9m28s` | — | `-19.0 / -2.1 dB` |
 | `perexpert_1.8b` | RTX 5090 (`80G` cap) | `Default` / `INT8 (Fast)` | `63.3 s` | `10m18s` *(cold)* | — | `-18.8 / -2.4 dB` |
 | `perexpert_2.2b` | RTX 4090 (`100G` cap) | `Default` / `BF16` | `101.6 s` | `14m35s` | `16.44 GiB` | `-19.5 / -2.9 dB` |
+| `entropack_2.3b` *(uniform)* | RTX 4090 (`100G` cap) | `Default` / `BF16` | `99.4 s` | `14m15s` | `16.45 GiB` | `-19.5 / -2.6 dB` |
 | `perexpert_3b` | RTX 4090 (`100G` cap) | `Default` / `BF16` | `98.6 s` | `14m19s` | `16.45 GiB` | `-20.1 / -2.8 dB` |
-| **`perexpert_3.4b`** | **RTX 4090 (`100G` cap)** | **`Mamad Attention` / `INT8 (Fast)`** | **`59.7 s`** | **`9m26s` *(cold)*** | **`16.45 GiB`** | **`-20.6 / -3.7 dB`** |
+| `perexpert_3.4b` | RTX 4090 (`100G` cap) | `Default` / `BF16` | `97.9 s` | `14m20s` *(cold)* | `16.45 GiB` | `-20.6 / -4.0 dB` |
+| `perexpert_3.4b` | RTX 4090 (`100G` cap) | `Mamad Attention` / `BF16` | `68.5 s` | `10m30s` *(cold)* | `16.45 GiB` | `-20.6 / -4.3 dB` |
+| **`perexpert_3.4b`** | **RTX 4090 (`100G` cap)** | **`Mamad Attention` / `INT8 (Fast)`** | **`59.7 s`** | **`9m30s` *(cold)*** | **`16.45 GiB`** | **`-20.6 / -3.7 dB`** |
+| **`perexpert_3.4b`** | **RTX 4090 (`100G` cap)** | **`Spark 30% (Kitchen)` / `INT8 (Fast)`** | **`52.6 s` *(sp.)*** | **`8m45s` *(cold)*** | **`16.45 GiB`** | **`-20.8 / -4.0 dB`** |
 
 ## INT8 Experts
 
