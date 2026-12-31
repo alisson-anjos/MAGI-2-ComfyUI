@@ -1877,6 +1877,137 @@ class MAGI2EntroPackBuilder:
         return (str(target), summary, round(plan.estimated_gb, 2), round(plan.effective_bpp, 3))
 
 
+_PROFILE_SCENES = """A young woman with long hair walks through a busy market street and looks at the camera. Medium shot.
+---
+A knight in armor runs across a stone bridge and swings a sword. Wide shot, fast movement.
+---
+A small dog plays with a ball in a green garden with trees and a wooden house. Low camera.
+---
+A city street at night in the rain, cars pass, lights shine on the wet road. The camera moves slowly forward."""
+
+
+def _only_entropack(model: dict) -> None:
+    from .backend.entropack_ops import is_entropack_dir
+
+    if not is_entropack_dir(model["model_path"]):
+        raise ValueError("Experts profiles work with EntroPack models for now. Choose an EntroPack model in MAGI-2 · Load Model.")
+
+
+class MAGI2UseExpertsProfile:
+    CATEGORY = "MAGI-2"
+    RETURN_TYPES = ("MAGI2_MODEL",)
+    RETURN_NAMES = ("model",)
+    FUNCTION = "use"
+    DESCRIPTION = (
+        "Pushes the picture toward the style of a small profile file, without a style word in the prompt. The model itself "
+        "is not changed. Put it between Load Model and Sampler. Works with EntroPack models."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model": ("MAGI2_MODEL",),
+                "profile": (choices_for("experts_profile"), {
+                    "tooltip": "Files in ComfyUI/models/magi2-profiles. Press R after you add one.",
+                }),
+                "strength": ("FLOAT", {
+                    "default": 1.0, "min": -2.0, "max": 2.0, "step": 0.05,
+                    "tooltip": "1 = normal, 0 = off (exactly the model without a profile), below 0 = away from the style.",
+                }),
+            },
+        }
+
+    @classmethod
+    def IS_CHANGED(cls, profile, **_):
+        try:  # a file that was made again under the same name
+            return resolve_asset("experts_profile", profile).stat().st_mtime
+        except OSError:
+            return ""
+
+    def use(self, model: dict, profile: str, strength: float = 1.0):
+        if not float(strength):
+            return (model,)
+        from .backend.experts_profile import ExpertsProfile
+
+        _only_entropack(model)
+        return ({**model, "experts_profile": ExpertsProfile(resolve_asset("experts_profile", profile), float(strength))},)
+
+
+class MAGI2CreateExpertsProfile:
+    CATEGORY = "MAGI-2"
+    RETURN_TYPES = ("MAGI2_SAMPLES", "STRING")
+    RETURN_NAMES = ("samples", "summary")
+    FUNCTION = "create"
+    OUTPUT_NODE = True
+    DESCRIPTION = (
+        "Makes an experts profile from words. It generates every scene twice, once in your style and once in the other one, "
+        "measures which neurons work more in your style, and saves that in ComfyUI/models/magi2-profiles. Needed once per style. "
+        "Connect samples to Decode Batch to see the clips of the last run. Works with EntroPack models."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model": ("MAGI2_MODEL",),
+                "text_encoder": (choices_for("text_encoder"),),
+                "file_name": ("STRING", {"default": "anime", "tooltip": "Name of the new file. A file with this name is replaced."}),
+                "style": ("STRING", {
+                    "default": "2D anime, clean line art, cel shading, painted background", "multiline": True,
+                    "tooltip": "Describe the look you want.",
+                }),
+                "compare_with": ("STRING", {
+                    "default": "realistic live-action film, real people, real places, natural light", "multiline": True,
+                    "tooltip": "The look to move away from. For most styles leave it as it is.",
+                }),
+                "scenes": ("STRING", {
+                    "default": _PROFILE_SCENES, "multiline": True,
+                    "tooltip": "Your scenes, without words about style, separated by a line with ---. Different scenes (people, action, animals, places) make a better file. Every 4 scenes are one more run.",
+                }),
+                "steps": ("INT", {"default": 8, "min": 4, "max": 50}),
+                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFFFFFFFFFF}),
+            },
+            "optional": {
+                "scenes_file": ("STRING", {
+                    "default": "",
+                    "tooltip": "Optional: path of a .txt file with your scenes. It is used instead of the field above. Separate the scenes with a line with ---, or write one scene per line.",
+                }),
+            },
+        }
+
+    def create(self, model: dict, text_encoder: str, file_name: str, style: str, compare_with: str, scenes: str,
+               steps: int = 8, seed: int = 42, scenes_file: str = ""):
+        from .backend.paths import new_profile_path
+        from .backend.pipeline import encode_text_batch
+        from .backend.experts_profile import ProfileRecorder, read_scenes
+
+        _only_entropack(model)
+        path = new_profile_path(file_name)
+        scene_list = read_scenes(scenes, scenes_file)
+        if len(scene_list) < 2:
+            raise ValueError("Create Experts Profile needs 2 scenes or more, separated by a line with ---.")
+        if not style.strip() or not compare_with.strip():
+            raise ValueError("Describe both looks: style and compare_with.")
+        looks = (compare_with.strip().rstrip("."), style.strip().rstrip("."))
+        encoder, code_dir = resolve_asset("text_encoder", text_encoder), find_magi2_code_dir()
+        latent = {"width": 1280, "height": 720, "seconds": 1.0, "fps": 12.5, "batch_size": 1}
+        recorder, runs = ProfileRecorder([]), [scene_list[i : i + 4] for i in range(0, len(scene_list), 4)]
+        for n, run in enumerate(runs):  # 8 clips at a time fit on the card; the work of all runs is added up
+            print(f"[MAGI2-Profile] Run {n + 1} of {len(runs)}: {len(run)} scene(s) in both looks", flush=True)
+            positive = encode_text_batch(encoder, [f"{look}. {scene}" for look in looks for scene in run], code_dir)
+            recorder.groups = [0] * len(run) + [1] * len(run)
+            samples, report = MAGI2Sampler().sample(
+                {**model, "experts_profile": recorder}, positive, latent, seed=(seed + n * 1000) % 2**64, steps=steps, live_metrics=False,
+                sampler_name="unipc2_bh2_logsnr", scheduler="magi2_shifted", speed_mode="Exact",
+            )
+        recorder.save(path, {"style": looks[1], "compared_with": looks[0], "scenes": scene_list, "steps": int(steps), "seed": int(seed),
+                             "model": os.path.basename(str(model["model_path"]))})
+        summary = f"Profile saved: {path.name} ({path.stat().st_size / 1e6:.0f} MB). Press R and choose it in MAGI-2 · Use Experts Profile.\n{report}"
+        print(f"[MAGI2-Profile] {summary}", flush=True)
+        return {"ui": {"text": [summary]}, "result": (samples, summary)}
+
+
 _REGISTRY = [
     # Clean V2 workflow nodes
     (MAGI2HardwareAdvisor, "MAGI-2 · Hardware Advisor"),
@@ -1897,6 +2028,8 @@ _REGISTRY = [
     (MAGI2LoadSavedClip, "MAGI-2 · Load Saved Clip"),
     (MAGI2LongVideo, "MAGI-2 · Long Video (Experimental)"),
     (MAGI2SmallStart, "MAGI-2 · Grow: Own Sizes (Experimental)"),
+    (MAGI2UseExpertsProfile, "MAGI-2 · Use Experts Profile"),
+    (MAGI2CreateExpertsProfile, "MAGI-2 · Create Experts Profile"),
     # Legacy V1 nodes kept for 100% backward compatibility with saved workflows
     (MAGI2W4A8BlockSwap, "MAGI-2 · Memory & Swap (Legacy)"),
     (MAGI2W4A8ModelLoader, "MAGI-2 · Load Model (Legacy)"),

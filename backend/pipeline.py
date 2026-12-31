@@ -1266,6 +1266,9 @@ def sample_latents(
     from . import mhc_cache
 
     _is_ep = is_entropack_dir(model_path)
+    profile = model_bundle.get("experts_profile")
+    if profile is not None and not _is_ep:
+        raise ValueError("Experts profiles work with EntroPack models for now. Choose an EntroPack model in MAGI-2 · Load Model.")
     if _is_ep and cache_mode not in ("Off (Exact)", "mHC Cache"):
         print("[MAGI2-W4A8] Balanced, Fast and Turbo do not work with EntroPack models: this video is made in Exact mode", flush=True)
         cache_mode = "Off (Exact)"
@@ -1365,6 +1368,7 @@ def sample_latents(
         )
         if cache_mode == "mHC Cache":
             wrapper.stream_cache = mhc_cache.StreamCache(eff_steps)
+        wrapper.profile = profile
     else:
         wrapper = StreamingMagi2Wrapper(
             model,
@@ -1570,7 +1574,9 @@ def sample_latents(
         run_clips[0] = JoinedClips(model, device, device if on_card else None)
         if not on_card:
             wrapper.keep_ram_free(tokens * 24576 * 2)
-        fitting = min(vram_cache_gb, max(0.0, free_gb - needed - 3.0)) if on_card else 0.0
+        # EntroPack unpacks 64 whole experts at a time, two parts under way. A full card is several times slower.
+        spare = 3.0 + (2.5 if _is_ep else 0.0) + (1.0 if profile is not None else 0.0)
+        fitting = min(vram_cache_gb, max(0.0, free_gb - needed - spare)) if on_card else 0.0
         if auto and device.type == "cuda" and fitting < vram_cache_gb:
             wrapper.set_vram_cache_gb(fitting)
             vram_cache_gb = fitting
