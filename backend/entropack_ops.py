@@ -1170,8 +1170,9 @@ class EntroPackSlabReader:
                         rounded_heads[pos] = x_pair
                     x_i8, x_sc = x_pair
                     w_gu_i8, gu_sc = _i8e.rotate_quant_weights(w_gu, self._h16)
+                    del w_gu
                     w_dn_i8, dn_sc = _i8e.rotate_quant_weights(w_dn, self._h16)
-                    del w_gu, w_dn
+                    del w_dn
                     if slab_tok_total <= _max_slab_toks:
                         tab, bm = self._build_tile_table(slab_counts, self.device)
                         hid = _i8e.hidden(x_i8, x_sc, slab_toks.int(), w_gu_i8, gu_sc, tab, bm)

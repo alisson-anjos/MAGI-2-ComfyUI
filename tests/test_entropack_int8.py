@@ -55,3 +55,30 @@ def test_int8_experts_rotate_quant_weights_symbol_and_cpu_guard():
 
     assert callable(int8_experts.rotate_quant_weights)
     assert int8_experts.usable(torch.device("cpu")) is False
+
+
+def test_perexpert_tiers_in_advisor_and_downloader(tmp_path):
+    sys.path.insert(0, str(ROOT))
+    from backend import advisor
+    import download_models
+
+    expected = {
+        "entropack-pe-1.8b": "entropack_perexpert_1.8b_sharded",
+        "entropack-pe-2.2b": "entropack_perexpert_2.2b_sharded",
+        "entropack-pe-3b": "entropack_perexpert_3b_sharded",
+        "entropack-pe-3.4b": "entropack_perexpert_3.4b_sharded",
+    }
+    catalog_folders = {v["folder"] for v in advisor._QUANT_INFO.values()}
+    for label in (
+        "EntroPack Per-Expert 1.8b (~124 GB)",
+        "EntroPack Per-Expert 2.2b (~147 GB)",
+        "EntroPack Per-Expert 3b (~193 GB)",
+        "EntroPack Per-Expert 3.4b (~217 GB)",
+    ):
+        assert label in advisor.MODEL_CHOICES
+        assert label in advisor._QUANT_INFO
+    for q, folder in expected.items():
+        assert folder in catalog_folders, f"{folder} missing from advisor._QUANT_INFO"
+        plan = download_models._build_plan(tmp_path, True, q, "sharded", "auto", skip_te=True, skip_aux=True)
+        assert any(folder in str(item.get("allow_patterns", "")) for item in plan)
+        assert download_models._name_in_list(q, "sharded", "auto") == folder

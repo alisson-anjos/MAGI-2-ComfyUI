@@ -970,7 +970,7 @@ class MAGI2LoadModel:
         return {
             "required": {
                 "model": (choices_for("model"), {
-                    "tooltip": "Select qtip_2bit_sharded/ (recommended), qtip_15_mix_sharded/, w4a8_sharded/ or a single .safetensors file.",
+                    "tooltip": "Select qtip_2bit_sharded/ (recommended), entropack_perexpert_*_sharded/, qtip_15_mix_sharded/, w4a8_sharded/ or a single .safetensors file.",
                 }),
                 "ram_gb": ("FLOAT", {
                     "default": 0.0, "min": 0.0, "max": 512.0, "step": 1.0,

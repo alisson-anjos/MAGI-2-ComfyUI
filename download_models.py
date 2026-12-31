@@ -149,6 +149,21 @@ def _build_plan(
                 ],
                 "local_dir": diff_dir,
             })
+    elif quant.startswith("entropack-pe-"):
+        pe_map = {
+            "entropack-pe-1.8b": ("entropack_perexpert_1.8b_sharded", "123.8 GB (115.3 GiB)"),
+            "entropack-pe-2.2b": ("entropack_perexpert_2.2b_sharded", "147.0 GB (136.9 GiB)"),
+            "entropack-pe-3b": ("entropack_perexpert_3b_sharded", "193.3 GB (180.1 GiB)"),
+            "entropack-pe-3.4b": ("entropack_perexpert_3.4b_sharded", "216.5 GB (201.7 GiB)"),
+        }
+        folder, sz = pe_map[quant]
+        plan.append({
+            "kind": "snapshot",
+            "label": f"MAGI-2 Per-Expert EntroPack {folder} (41 shards + index, {sz}; chunk=32, non_moe=8.0b)",
+            "repo_id": MAIN_REPO,
+            "allow_patterns": [f"{folder}/**"],
+            "local_dir": diff_dir,
+        })
     elif fmt == "sharded":
         plan.append({
             "kind": "snapshot",
@@ -224,6 +239,13 @@ def _name_in_list(quant: str, fmt: str, non_moe: str) -> str:
         if non_moe == "auto":
             non_moe = "w6a8" if quant == "lf-ternary" else "bf16"
         return f"lf_progressive/magi2_lf_non_moe_{non_moe}.safetensors"
+    if quant.startswith("entropack-pe-"):
+        return {
+            "entropack-pe-1.8b": "entropack_perexpert_1.8b_sharded",
+            "entropack-pe-2.2b": "entropack_perexpert_2.2b_sharded",
+            "entropack-pe-3b": "entropack_perexpert_3b_sharded",
+            "entropack-pe-3.4b": "entropack_perexpert_3.4b_sharded",
+        }[quant]
     folder, single = {
         "qtip2": ("qtip_2bit_sharded", "magi2_qtip_2bit.safetensors"),
         "qtip15": ("qtip_15_mix_sharded", "magi2_qtip_15_mix.safetensors"),
@@ -261,10 +283,14 @@ def main() -> int:
     )
     ap.add_argument(
         "--quant",
-        choices=["qtip2", "qtip", "qtip15", "w4a8", "lf-ternary", "lf-2bit", "lf-24bit"],
+        choices=[
+            "qtip2", "qtip", "qtip15", "w4a8", "lf-ternary", "lf-2bit", "lf-24bit",
+            "entropack-pe-1.8b", "entropack-pe-2.2b", "entropack-pe-3b", "entropack-pe-3.4b",
+        ],
         default="qtip2",
         help=(
             "Quantization variant: 'qtip2' (or 'qtip', default, 127.84 GiB), 'qtip15' (105.34 GiB, softer picture), 'w4a8' (256.09 GiB), "
+            "'entropack-pe-1.8b' (123.8 GB), 'entropack-pe-2.2b' (147.0 GB), 'entropack-pe-3b' (193.3 GB), 'entropack-pe-3.4b' (216.5 GB), "
             "'lf-2bit' (2.00 bpw, ~115 GiB MoE), 'lf-24bit' (2+4-bit, ~230 GiB MoE), "
             "or legacy 'lf-ternary' (1.60 bpw, ~94 GiB MoE; the low-end PC version)."
         ),
