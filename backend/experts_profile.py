@@ -70,6 +70,7 @@ class ExpertsProfile:
                 raise ValueError(f"{self.path.name} is not a MAGI-2 experts profile.")
             self.info = json.loads(meta["info"])
             self.data = {key: f.get_tensor(key) for key in f.keys()}
+        self.label = f"{self.path.name}:{self.path.stat().st_mtime_ns}:{self.strength:g}"
         self.shape = tuple(self.info["shape"])  # heads, experts, neurons
         self._layer, self._levels, self._gains = None, None, None
 
@@ -105,7 +106,8 @@ class ProfileRecorder:
     def __init__(self, groups: list[int]) -> None:
         self.groups = groups  # per clip: 1 = the style, 0 = the other one
         self.work: dict[int, Tensor] = {}
-        self._card, self._down = None, None
+        self._card = None
+        self.on_layer = None  # called with what was learned about a layer so far
 
     def begin_layer(self, li: int, device, num_experts: int, d_expert: int, heads: int = 16) -> None:
         self._li, self._head = li, None
@@ -120,7 +122,14 @@ class ProfileRecorder:
 
     def end_layer(self) -> None:
         self._put_away()
+        if self._head is not None and self.on_layer is not None:
+            self.on_layer({"layer": self._li, **self.learned(self._li, self._card.device)})
         self._head = self._card = None
+
+    def learned(self, li: int, device) -> dict[str, float]:
+        """The share of the work that neurons which prefer the style do in this layer, and those which prefer the other look."""
+        work = torch.stack([compare(both[1].to(device), both[0].to(device))[1] for both in self.work[li]]).mean(0).tolist()
+        return {"style": round(sum(work[LEVELS // 2 + 1 :]), 4), "other": round(sum(work[: LEVELS // 2]), 4)}
 
     def hidden(self, hid: Tensor, head: int, first: int, counts: list[int], tokens: Tensor, weights: Tensor, w_down: Tensor,
                pictures: int, group: Tensor | None = None) -> None:

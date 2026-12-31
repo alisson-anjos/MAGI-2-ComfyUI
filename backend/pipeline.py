@@ -828,6 +828,7 @@ def _make_checkpoint_path(
     ref_latents: dict | None = None,
     loras: list | None = None,
     guide_audio: torch.Tensor | None = None,
+    profile: str = "",
 ) -> Path:
     h = hashlib.sha256()
     h.update(
@@ -865,6 +866,8 @@ def _make_checkpoint_path(
                 h.update(f"|lora={lpath}:{float(lstr):g}".encode())
             else:
                 h.update(f"|lora={item!r}".encode())
+    if profile:  # steps made with another style must not be continued
+        h.update(f"|profile={profile}".encode())
     base = Path(checkpoint_dir) if checkpoint_dir else _default_checkpoint_dir()
     base.mkdir(parents=True, exist_ok=True)
     return base / f"magi2_ckpt_{h.hexdigest()[:16]}.pt"
@@ -1642,7 +1645,7 @@ def sample_latents(
             video_shift=float(video_shift), audio_shift=float(audio_shift),
             sampler_name=sampler_name, scheduler=scheduler, top_k=int(top_k),
             attention_backend=attention_label, ref_latents=ref_latents,
-            loras=loras, guide_audio=guide,
+            loras=loras, guide_audio=guide, profile=getattr(profile, "label", ""),
         )
     preview_out_dir: Path | None = Path(checkpoint_dir) if checkpoint_dir else (ckpt_path.parent if ckpt_path is not None else None)
     try:

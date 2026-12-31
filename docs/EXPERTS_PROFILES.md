@@ -48,8 +48,8 @@ In your own workflow, put **Use Experts Profile** between *Load Model* and *Samp
    | `compare_with` | The look to move away from. Leave it as it is for most styles | `realistic live-action film…` |
    | `scenes` | What happens, **without words about style** | see below |
 
-3. Queue. When it ends, the file is in `ComfyUI/models/magi2-profiles`.
-4. **Look at the clips it made.** The second half shows your style. If they do not look like the style you want, describe it better and make the file again.
+3. Queue. The panel in the node shows the run, the step, the time left and a moving preview of the first scene in your style after every step. If the preview does not go in the right direction, cancel and describe the style better. When it ends, the file is in `ComfyUI/models/magi2-profiles`.
+4. **Look at the clips it made.** The first half shows your style. If they do not look like the style you want, describe it better and make the file again.
 5. Press **R** and choose the file in *Use Experts Profile*.
 
 You do this once per style. After that you only need the file, and you can share it.
@@ -82,7 +82,8 @@ Measured on an RTX 5090 with 78 GB of RAM and EntroPack 3.4b:
 
 | | |
 | --- | --- |
-| Make a profile, 4 scenes, 8 steps | about 20 minutes |
+| Make a profile, 4 scenes, 8 steps | 23 minutes |
+| Size of the file | 38 MB |
 | Clips it makes meanwhile | 8 clips of 1 second at 1280×720 |
 
 How many scenes? 4 were enough for the anime style in all 5 scenes we tried. We suggest 8 to 12 for a profile you want to share, but have not measured how much better it gets.
