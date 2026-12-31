@@ -7,6 +7,21 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
   <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/granny_720p_6_steps.mp4"><strong>Play with sound</strong></a> · 1280×720, 6 steps, RTX 5090
 </p>
 
+## New: Experts Profiles, change the style without a LoRA
+
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><img src="assets/samples/experts_profile_strength.jpg" width="85%" alt="The same scene without a profile, with the anime profile, with realism, and with strong anime" /></a><br />
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><strong>Play the video</strong></a> · One prompt, one seed, no style word: no profile, anime, realism and strong anime
+</p>
+
+**It finds which parts of the experts work more for each style, and turns them up.** The result is a 38 MB file that you can share. It is not a LoRA and not an embedding: your prompt and the model files stay the same.
+
+- **Use one:** run `python download_models.py --profiles` for the anime profile, then open [this workflow](examples/t2v_experts_profile.json). [`anime` and `realism`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2-profiles) are ready
+- **Make your own from words:** [this workflow](examples/create_experts_profile.json). It needs one calibration per style, which can take a while: 23 minutes on an RTX 5090 with EntroPack 3.4b, longer on a slower PC
+- **How it works:** [the guide](docs/EXPERTS_PROFILES.md)
+
+Experimental, for **EntroPack** models. Needs version 0.2.18 of the nodes or newer.
+
 ## Start in 3 steps
 
 **1. Install the nodes**
