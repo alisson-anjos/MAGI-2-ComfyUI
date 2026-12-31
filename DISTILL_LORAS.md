@@ -1,8 +1,8 @@
-# Fast LoRA: video in 6 steps
+# Optional DMD2 LoRA
 
-**For 8 steps without a LoRA**, see [UniPC2 for MAGI-2](README.md#8-steps-without-a-dmd-lora). The workflows with the LoRA also use 8 steps, with `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`.
+**We recommend 8 steps without a LoRA** for most videos, see [the settings](README.md#8-steps-without-a-dmd-lora-recommended). With this LoRA the settings stay the same: 8 steps, `unipc2_bh2_logsnr` and `magi2_shifted`. It is optional and still in training.
 
-> **For fewer than 8 steps, use `euler` or `unipc2_bh2_shifted`.** With 4 steps, `unipc2_bh2_logsnr` caused ghosting (doubled or smeared arms, legs and bodies) in our 720p fight scene; the other two did not. The LoRA was trained on the model's own schedule, the one these two use.
+> **With fewer than 8 steps, use `euler` or `unipc2_bh2_shifted`.** With 4 steps, `unipc2_bh2_logsnr` caused ghosting (doubled or smeared arms, legs and bodies) in our 720p fight scene; the other two did not. The LoRA was trained on the model's own schedule, the one these two use.
 
 A distillation LoRA (DMD2) for MAGI-2, trained with [LatentFlow](https://github.com/alisson-anjos/LatentFlow). It works for text, picture and reference to video. It is still in training.
 
@@ -15,8 +15,8 @@ A distillation LoRA (DMD2) for MAGI-2, trained with [LatentFlow](https://github.
 | Setting | Value |
 | --- | --- |
 | Strength | 1.0 |
-| Steps | **8**, or **6** to save time. **Do not use 4** |
-| Sampler, scheduler | 8 steps: `unipc2_bh2_logsnr`, `magi2_shifted`. 6 steps: `euler` or `unipc2_bh2_shifted`, `magi2_shifted` |
+| Steps | **8**, or 6 to save time. **Do not use 4** |
+| Sampler, scheduler | `unipc2_bh2_logsnr`, `magi2_shifted`. With 6 steps: `euler` or `unipc2_bh2_shifted` |
 | Video shift, audio shift | 7, 3 |
 | Model | QTIP 2-bit or W4A8. QTIP-1.5-Mix with 8 steps. The ternary version can show coloured bands |
 
@@ -30,7 +30,7 @@ A distillation LoRA (DMD2) for MAGI-2, trained with [LatentFlow](https://github.
 
 2. Open [`t2v_dmd2_6step_clean.json`](https://github.com/alisson-anjos/MAGI-2-ComfyUI/blob/main/examples/t2v_dmd2_6step_clean.json) and press Run.
 
-In your own workflow, put *MAGI-2 · Load LoRA* between *MAGI-2 · Load Model* and *MAGI-2 · Sampler*, and set 6 steps.
+In your own workflow, put *MAGI-2 · Load LoRA* between *MAGI-2 · Load Model* and *MAGI-2 · Sampler*, and set 8 steps.
 
 ## v4 (experimental)
 
@@ -39,7 +39,7 @@ We still have to test whether v4 is better than v3. Until then, use v3, and try 
 - It was trained for longer than v3, also at 896×512 and 1280×720.
 - Layers 0, 1, 38 and 39, which caused the coloured stains, are not in the file.
 - In our first three comparisons at 640×352, the movement was almost the same as with v3, and the picture was darker with less colour.
-- Use the same settings as v3: strength 1.0, 6 steps.
+- Use the same settings as v3: strength 1.0, 8 steps.
 
 ```bash
 hf download Alissonerdx/MAGI-2-ComfyUI loras/magi2_dmd2_v4_4-6step_WIP_g0120.safetensors --local-dir ComfyUI/models
@@ -71,11 +71,11 @@ With 4 steps, fast movement leaves ghosts, and a person can appear twice.
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| Ghosts, or a person appears twice | Too few steps for fast movement | Use 6 steps, or 8 for detail |
+| Ghosts, or a person appears twice | Too few steps for fast movement | Use 8 steps |
 | Coloured stains, or a mosaic along the edges | The LoRA in layers 0, 1, 38 and 39. The first g0042 file (176 MB) still has them | Download the file again, or update the nodes and keep `skip_layers` at `auto` |
 | Dark picture with little colour, using v4 | v4 gives darker pictures than v3 in our first tests | Use v3 |
 | Coloured bands | The ternary model together with the LoRA | Use QTIP 2-bit, or run ternary with 8 steps or more and no LoRA |
-| Less detail than expected | 6 steps | Use 8 steps, with or without the LoRA |
+| Less detail than expected | 6 steps | Use 8 steps without the LoRA |
 
 `skip_layers` is an option of *MAGI-2 · Load LoRA*. `auto` leaves the four layers out for the v3 and v4 files, and `none` uses every layer.
 

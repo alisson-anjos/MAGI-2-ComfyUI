@@ -114,7 +114,7 @@ function shareText(data) {
   if (speed.disk_gb_s) lines.push(`Speed: disk ${speed.disk_gb_s} GB/s, card ${speed.card_tflops ?? "?"} TFLOPS`);
   lines.push("", "My settings", ...settingsText(), "", "Suggested",
     `Model: ${rec.quant_label}, ram_gb 0 (automatic), vram_preset ${rec.vram_preset}`,
-    `Sampler: ${rec.steps} steps with LoRA (8 without), attention ${rec.attention_backend}`,
+    `Sampler: ${rec.steps} steps ${rec.use_dmd2_lora ? "with the DMD2 LoRA (8 without)" : "(no LoRA needed)"}, attention ${rec.attention_backend}`,
     `Decode: tile_size ${rec.tile_size}`);
   if (est) {
     lines.push("", `Time for ${rec.width}x${rec.height}, ${rec.video_seconds} s at ${rec.fps} fps: about ${duration(est.seconds)} (${est.from_runs ? "from my runs" : est.measured ? "estimate" : "rough estimate"})`,
@@ -189,7 +189,7 @@ function applyRecommendationToGraph(rec) {
     } else if (n.type === "MAGI2W4A8Sampler") {
       changed = setWidget(n, "width", rec.width) || changed;
       changed = setWidget(n, "height", rec.height) || changed;
-      changed = setWidget(n, "steps", hasLora(n) ? rec.steps : 16) || changed;
+      changed = setWidget(n, "steps", hasLora(n) ? rec.steps : 8) || changed;
       changed = setWidget(n, "attention_backend", rec.attention_backend) || changed;
       changed = setWidget(n, "video_shift", rec.video_shift) || changed;
       changed = setWidget(n, "audio_shift", rec.audio_shift) || changed;
@@ -293,7 +293,7 @@ app.registerExtension({
           ["attention", rec.attention_backend || "Default"],
           ["tile_size", (rec.tile_size ?? -1) < 0 ? "automatic" : String(rec.tile_size)],
           ["resolution", `${rec.width}×${rec.height}`],
-          ["steps", `${rec.steps} with LoRA, 8 without`],
+          ["steps", rec.use_dmd2_lora ? `${rec.steps} with the DMD2 LoRA, 8 without` : `${rec.steps}, no LoRA needed`],
         ];
         elGrid.innerHTML = kvs.map(([k, v]) => `<div class="m2a-kv"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
         elCmd.textContent = rec.download_cmd || "";

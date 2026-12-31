@@ -45,7 +45,7 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 
 **3. Make a video.** Restart ComfyUI, drag [`t2v_clean.json`](examples/t2v_clean.json) onto it, write your prompt and press Run.
 
-### 8 steps without a DMD LoRA
+### 8 steps without a DMD LoRA (recommended)
 
 **You can generate video with audio in 8 steps using the base MAGI-2 model. No DMD or DMD2 LoRA is required.** Update [MAGI-2-ComfyUI](https://github.com/alisson-anjos/MAGI-2-ComfyUI), restart ComfyUI and open the [text-to-video workflow](https://github.com/alisson-anjos/MAGI-2-ComfyUI/blob/main/examples/t2v_clean.json). In **MAGI-2 · Sampler**, use these settings.
 
@@ -61,6 +61,8 @@ Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](ht
 
 > **Few steps:** with 4 steps, the LogSNR schedule can cause ghosting: doubled or smeared arms, legs and bodies, mostly in fast motion. Our 720p fight scene showed it at 4 steps with the DMD2 LoRA, with both Euler and UniPC2. With 8 steps and no LoRA we did not see it in the same scene. The workflows use LogSNR with 8 steps. For fewer steps choose `unipc2_bh2_shifted` or `euler`. Keep `scheduler` on `magi2_shifted` (not `normal`) in every case.
 
+**The [DMD2 LoRA](DISTILL_LORAS.md) is optional.** We recommend these settings without it: that is the model as it was made, and the LoRA is still in training. With the LoRA the settings stay the same: 8 steps, `unipc2_bh2_logsnr` and `magi2_shifted`.
+
 Our first 8-step test ran on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
 
 Not sure about the settings? In *MAGI-2 · Hardware Advisor*, on the left of every workflow, press **Apply to MAGI-2 Nodes**. It fills in what fits your PC.
@@ -75,7 +77,7 @@ For one clip with 8 or more steps, try **mHC Cache (EntroPack, experimental)** i
 | --- | --- |
 | try UniPC2 + mHC Cache at 720p without a LoRA | [8-step workflow](examples/t2v_entropack_720p_unipc_mhc.json) · [API](examples/t2v_entropack_720p_unipc_mhc_api.json) |
 | make a video from text | [`t2v_clean.json`](examples/t2v_clean.json) |
-| use the fast LoRA (8 steps, or 6 to save time) | [`t2v_dmd2_6step_clean.json`](examples/t2v_dmd2_6step_clean.json) and [the LoRA](DISTILL_LORAS.md) |
+| use the optional LoRA (8 steps) | [`t2v_dmd2_6step_clean.json`](examples/t2v_dmd2_6step_clean.json) and [the LoRA](DISTILL_LORAS.md) |
 | start from my picture | [`i2v_low_vram.json`](examples/i2v_low_vram.json) |
 | use people or things from my pictures | [`r2v_low_vram.json`](examples/r2v_low_vram.json) |
 | make a video for my own voice or music | [`t2v_your_sound.json`](examples/t2v_your_sound.json) |
