@@ -1266,6 +1266,9 @@ def sample_latents(
     from . import mhc_cache
 
     _is_ep = is_entropack_dir(model_path)
+    if _is_ep and cache_mode not in ("Off (Exact)", "mHC Cache"):
+        print("[MAGI2-W4A8] Balanced, Fast and Turbo do not work with EntroPack models: this video is made in Exact mode", flush=True)
+        cache_mode = "Off (Exact)"
     if cache_mode == "mHC Cache":
         mhc_cache.check_settings(_is_ep, use_native, eff_steps, batch_n, bool(small_steps), bool(loras), f"{sampler_name}, {scheduler}")
     if show_simulations and sim_cb is not None and not _is_ep:
