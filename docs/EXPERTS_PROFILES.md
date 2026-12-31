@@ -7,11 +7,11 @@
 An experts profile is a small file that pushes MAGI-2 toward a style, such as anime. The model stays as it is: nothing is trained, converted or removed. You need no style word in the prompt.
 
 <p align="center">
-  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_scenes.mp4"><img src="../assets/samples/experts_profile_scenes.jpg" width="100%" alt="A sword fight, a fox, a fishing village and an old man cooking, each without and with the anime profile"></a>
-  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_scenes.mp4"><strong>Play the video</strong></a>
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><img src="../assets/samples/experts_profile_strength.jpg" width="100%" alt="The same scene without a profile, with the anime profile, away from anime, and with strong anime"></a>
+  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><strong>Play the video</strong></a>
 </p>
 
-*Same prompt and same seed in each pair. No prompt mentions a style. EntroPack 3.4b, 1024×576, 8 steps. These clips come from our first test, which kept an exact value for every neuron; the shared file rounds it to five levels.*
+*One prompt, one seed, no style word: no profile, anime, realism and strong anime. EntroPack 3.4b, 1024×576. Realism is the anime profile at strength −1, strong anime is strength 2. This clip comes from our first test, which kept an exact value for every neuron; the shared file rounds it to five levels. Whisper understood the spoken sentence in all four.*
 
 > **Experimental.** It works with **EntroPack** models. We tested it on EntroPack 3.4b and 1.7b with an RTX 5090. Tell us how it goes with other versions.
 
@@ -170,15 +170,6 @@ Giving some neurons more strength to steer a model is a known idea from language
 - **One profile at a time.** With two *Use Experts Profile* nodes in a row, the last one counts.
 - A model with experts or neurons removed (pruned) cannot use a profile.
 - Sampling with a profile takes a little longer, see [Time and size](#time-and-size).
-
-## More tests
-
-<p align="center">
-  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><img src="../assets/samples/experts_profile_strength.jpg" width="100%" alt="The same scene without a profile, with the anime profile, away from anime, and with strong anime"></a>
-  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><strong>Play the video</strong></a>
-</p>
-
-*One prompt, one seed: no profile, anime at strength 1, strength −1 and strength 2. Whisper understood the spoken sentence in all four.*
 
 ## Something is wrong?
 
