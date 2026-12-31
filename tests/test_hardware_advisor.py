@@ -41,12 +41,14 @@ def main() -> int:
         "disk_free_gb": 500.0,
     }
 
-    # 1. 12 GB + 32 GB RAM
+    # 1. 12 GB + 32 GB RAM (RTX 4070 -> Mamad Attention; older RTX 2080 Ti -> Flash H8 fallback)
     r12 = rec_fn({**base, "gpu_name": "RTX 4070", "vram_gb": 12.0, "ram_total_gb": 32.0})
     assert r12["vram_preset"] == "Auto (Detect GPU)"  # a fixed preset does not know the size of the video
     assert r12["ram_gb"] == 8.0
     assert r12["tile_size"] == -1
-    assert r12["attention_backend"] == "Flash H8"
+    assert r12["attention_backend"] == "Mamad Attention"
+    r20 = rec_fn({**base, "gpu_name": "RTX 2080 Ti", "vram_gb": 11.0, "ram_total_gb": 32.0})
+    assert r20["attention_backend"] == "Flash H8"
 
     # 2. RTX 3090 (24 GB) + 64 GB RAM (Balanced & 720p HD)
     r3090 = rec_fn({**base, "gpu_name": "RTX 3090", "vram_gb": 24.0, "ram_total_gb": 64.0}, goal="Balanced (Recommended)")
@@ -57,7 +59,7 @@ def main() -> int:
     assert r3090["quant_key"] == "qtip2"
     r3090_hd = rec_fn({**base, "gpu_name": "RTX 3090", "vram_gb": 24.0, "ram_total_gb": 64.0}, goal="720p HD (1280x720)")
     assert r3090_hd["width"] == 1280 and r3090_hd["height"] == 720
-    assert r3090_hd["attention_backend"] == "Flash H8"
+    assert r3090_hd["attention_backend"] == "Mamad Attention"
     assert r3090_hd["vram_preset"] == "Auto (Detect GPU)" and r3090_hd["tile_size"] == -1
 
     # 3. RTX 5090 (32 GB) + 128 GB RAM

@@ -14,7 +14,8 @@
       "model_path_override": "",
       "progressive_experts_dir": "Auto",
       "progressive_bpw": "Auto",
-      "keep_in_ram": false
+      "keep_in_ram": false,
+      "entropack_compute": "BF16 (Exact)"
     }
   },
   "2": {

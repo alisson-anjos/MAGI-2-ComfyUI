@@ -228,14 +228,29 @@ The direct reader also cut the first step from 172 s to 63 s when the whole mode
 
 ## Per-Expert EntroPack
 
-The `entropack_perexpert_*` models give more bits to the experts that do the most work and fewer to the rest. They need version **0.2.18** of these nodes or newer.
+The `entropack_perexpert_*` models (`chunk=32`, `non_moe=8.0b`, `gu_rdo=2`) give more bits to the experts that carry the most routed mass and fewer to the rest. They need version **0.2.18** of these nodes or newer.
 
-| Model | Size | Download |
-| --- | ---: | --- |
-| `entropack_perexpert_1.8b_sharded` | 124 GB | `python download_models.py --quant entropack-pe-1.8b` |
-| `entropack_perexpert_2.2b_sharded` | 147 GB | `python download_models.py --quant entropack-pe-2.2b` |
-| `entropack_perexpert_3b_sharded` | 193 GB | `python download_models.py --quant entropack-pe-3b` |
-| `entropack_perexpert_3.4b_sharded` | 217 GB | `python download_models.py --quant entropack-pe-3.4b` |
+### 4-Layer Accuracy vs Original BF16 (`L02, L10, L20, L36`, `sand-ai/MAGI-2`)
+
+| Model | Exact Size (GiB) | Avg bpp | Video err ↓ | Audio err ↓ | Text err ↓ | `S0 cos` ↑ | Download |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| **`entropack_perexpert_1.8b_sharded`** | `123.76 GB` (`115.26`) | `1.975b` | `0.11699` | `0.02942` | `0.07881` | `0.99403` | `python download_models.py --quant entropack-pe-1.8b` |
+| **`entropack_perexpert_2.2b_sharded`** | `146.95 GB` (`136.86`) | `2.358b` | `0.06255` | `0.01513` | `0.04038` | `0.99728` | `python download_models.py --quant entropack-pe-2.2b` |
+| **`entropack_perexpert_3b_sharded`** | `193.34 GB` (`180.06`) | `3.127b` | `0.02029` | `0.00526` | `0.01276` | `0.99915` | `python download_models.py --quant entropack-pe-3b` |
+| **`entropack_perexpert_3.4b_sharded`** | `216.53 GB` (`201.66`) | `3.522b` | **`0.01142`** | **`0.00375`** | **`0.00756`** | **`0.99931`** | `python download_models.py --quant entropack-pe-3.4b` |
+| *Uniform `entropack_2.3b_sharded`* | *`149.18 GB` (`138.93`)* | *`2.427b`* | *`0.10651`* | *`0.10651`* | *`0.11355`* | *`0.96975`* | `python download_models.py --quant entropack-2.3b` |
+| *Uniform `entropack_3.4b_sharded`* | *`212.97 GB` (`198.35`)* | *`3.496b`* | *`0.02282`* | *`0.02281`* | *`0.02432`* | *`0.99359`* | `python download_models.py --quant entropack-3.4b` |
+| *Ref: `W4A8` (`gs=64`)* | *`255.5 GB`* | *`4.250b`* | *`0.02221`* | *`0.02247`* | *`0.02379`* | *`0.99420`* | `python download_models.py --quant w4a8` |
+
+### Real End-to-End ComfyUI Video Validation (`1024×576`, `5.0 s @ 25 fps`, `8 steps`, `seed=42`, `Exact`)
+
+| Model | GPU / RAM limit | Attention / MoE | Warm Step | Total (8 st + decode) | Peak VRAM | Audio (`mean / max`) |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| `perexpert_1.8b` | RTX 5090 (`80G` cap) | `Default` / `BF16` | `68.1 s` | `9m28s` | — | `-19.0 / -2.1 dB` |
+| `perexpert_1.8b` | RTX 5090 (`80G` cap) | `Default` / `INT8 (Fast)` | `63.3 s` | `10m18s` *(cold)* | — | `-18.8 / -2.4 dB` |
+| `perexpert_2.2b` | RTX 4090 (`100G` cap) | `Default` / `BF16` | `101.6 s` | `14m35s` | `16.44 GiB` | `-19.5 / -2.9 dB` |
+| `perexpert_3b` | RTX 4090 (`100G` cap) | `Default` / `BF16` | `98.6 s` | `14m19s` | `16.45 GiB` | `-20.1 / -2.8 dB` |
+| **`perexpert_3.4b`** | **RTX 4090 (`100G` cap)** | **`Mamad Attention` / `INT8 (Fast)`** | **`59.7 s`** | **`9m26s` *(cold)*** | **`16.45 GiB`** | **`-20.6 / -3.7 dB`** |
 
 ## INT8 Experts
 

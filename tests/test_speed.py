@@ -75,6 +75,9 @@ class Speed(unittest.TestCase):
             self.assertIsNone(speed.disk_gb_s(Path(d)))
 
     def test_advisor(self):
+        with mock.patch.object(speed, "attentions", lambda: ["Default", "Mamad Attention", "SageAttention"]):
+            rec_m = advisor.with_estimate(HW, advisor.recommend_config(HW), 1280, 720, 20.0, 12.5)
+            self.assertEqual(rec_m["attention_backend"], "Mamad Attention")
         with mock.patch.object(speed, "attentions", lambda: ["Default", "SageAttention"]):
             rec = advisor.with_estimate(HW, advisor.recommend_config(HW), 1280, 720, 20.0, 12.5)
             self.assertEqual(rec["attention_backend"], "SageAttention")

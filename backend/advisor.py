@@ -364,12 +364,15 @@ def recommend_config(
         experts_per_batch, token_chunk = 64 if vram_gb < 28.0 else 128, 1024
     if goal == "720p HD (1280x720)":
         width, height = 1280, 720
-        attention_backend = "Flash H8"
+        attention_backend = "Mamad Attention" if _supports_mamad_gpu(str(hw.get("gpu_name", ""))) else "Flash H8"
         if 0.0 < vram_gb < 12.0:
             warnings.append("1280x720 on <12 GB VRAM may be slow or OOM; 640x352 or 896x512 is safer.")
     else:
         width, height = (896, 512) if (vram_gb >= 28.0 and goal == "Balanced (Recommended)") else (640, 352)
-        attention_backend = "Flash H8" if vram_gb < 24.0 else "Default"
+        if _supports_mamad_gpu(str(hw.get("gpu_name", ""))):
+            attention_backend = "Mamad Attention"
+        else:
+            attention_backend = "Flash H8" if vram_gb < 24.0 else "Default"
 
     installed_models = list(hw.get("installed_models") or [])
     installed_loras = list(hw.get("installed_loras") or [])
@@ -446,6 +449,21 @@ def recommend_config(
 _LORA_WORDS = {False: "no LoRA needed", True: "with the DMD2 LoRA"}
 
 
+def _supports_mamad_gpu(gpu_name: str) -> bool:
+    """True for NVIDIA Ampere/Ada/Hopper/Blackwell GPUs supported by bundled Mamad Attention cubins."""
+    g = gpu_name.lower()
+    if any(bad in g for bad in ("amd", "radeon", "intel", "apple", "cpu")):
+        return False
+    return any(
+        tok in g
+        for tok in (
+            "rtx 30", "rtx 40", "rtx 50",
+            "a100", "h100", "h200", "b100", "b200",
+            "l40", "rtx a", "rtx 6000 ada", "rtx pro 6000", "rtx 5000 ada", "rtx 4000 ada",
+        )
+    )
+
+
 def _installed_model(folder: str) -> Path | None:
     """The folder of an installed model: the one that was asked for, or the first."""
     from .paths import discover_models
@@ -467,17 +485,24 @@ def with_estimate(hw: dict[str, Any], rec: dict[str, Any], width: int = 0, heigh
     measured = speed.saved()
     vram_free = max(0.0, float(hw.get("vram_gb", 0.0)) - 1.5)  # the desktop and other programs
     can_run = speed.attentions()
-    kept = [a for a in dict.fromkeys(["Default", *can_run]) if a in speed.SQUARE]
+    kept = [a for a in dict.fromkeys([rec.get("attention_backend", "Default"), "Default", *can_run]) if a in speed.SQUARE]
     options = [
         speed.estimate(width, height, seconds, fps, steps, a, rec["quant_folder"], rec["quant_size_gb"], vram_free, rec["ram_gb"], measured)
         for a in kept
     ]
     best = options[0]
-    # In long videos the default attention takes most of the time. SageAttention is the fast one with full attention.
+    # Mamad Attention is fast dense INT8 with exact sinks on RTX 30/40/50 & A100; otherwise use SageAttention on long clips.
+    mamad = next((o for o in options if o["attention"] == "Mamad Attention"), None)
     sage = next((o for o in options if o["attention"] == "SageAttention"), None)
-    if sage is not None and sage["tokens"] > 60000:
+    if mamad is not None and "Mamad Attention" in can_run:
+        best = mamad
+        rec["attention_backend"] = "Mamad Attention"
+    elif sage is not None and sage["tokens"] > 60000:
         best = sage
         rec["attention_backend"] = "SageAttention"
+    elif rec.get("attention_backend") == "Mamad Attention" and "Mamad Attention" not in can_run:
+        rec["attention_backend"] = "Flash H8" if float(hw.get("vram_gb", 0.0)) < 24.0 else "Default"
+        best = next((o for o in options if o["attention"] == rec["attention_backend"]), options[0])
     rec.update(width=width, height=height, video_seconds=seconds, fps=fps, estimate=best, estimates=options, speed=measured)
     warnings = rec["warnings"]
     if vram_free > 0 and not best["fits"]:
