@@ -56,3 +56,23 @@ python bench_entropack.py /path/to/entropack_perexpert_3.4b_sharded --loading --
 On the test system, layer 10 (256 slabs, 5,341,858,272 bytes) took a median 2.337 s without page preparation and 1.457 s with it. All bytes matched. Individual trials ranged from 1.405 to 2.579 s without and 1.220 to 2.943 s with preparation. Storage throughput varies, so measure on the target machine.
 
 With the final plan cache enabled in both processes, the local ComfyUI environment ran the same two-step sampler twice (prepared pages first, control second). Both used the same saved text conditioning, seed 42, 640×352 at 12.5 fps for 2 seconds, Euler shifted, INT8, Mamad Attention, RAM 42 GiB and VRAM cache 16 GiB. The sampler logged 85.9 + 34.8 seconds for control and 72.6 + 34.3 seconds for prepared pages. Both peaked at 22.02 GiB of PyTorch allocations. All 295,680 video and 5,568 audio latent values were finite and exactly equal between runs. This single paired check excludes text encoding, VAE and MP4 writing. The two steps are a correctness and timing test, not a recommended sampling schedule.
+
+## Optional INT8 (Compact E8)
+
+Choose **Load Model → Advanced → entropack_compute → INT8 (Compact E8)** to try this path. BF16 (Exact) remains the default. INT8 (Fast) and the hardware advisor keep their previous behavior. The comparison target for Compact E8 is INT8 (Fast). INT8 still quantizes weights and activations, so it can differ from BF16.
+
+The decoder writes each E8 coordinate in units of one half to a signed byte. The CPU checks both cosets and the extra parity bit before allowing this. A second kernel applies the original row scale, BF16 rounding, FP16 Hadamard products and whole-row INT8 quantization in registers. It reuses the byte buffer for the output. This avoids an intermediate BF16 weight matrix on eligible slabs. It does not change the checkpoint or reduce SSD traffic.
+
+This experimental path uses the CUDA store template of EntroPack 0.1.10. The installed files are read without edits. It requires the recognized CUDA source and header, an NVIDIA GPU supported by INT8 (Fast), Triton, and a cached shared-table plan with 11 probability bits. Cold plans, unsupported shapes, wide alphabets and other formats use the usual INT8 conversion. Unsupported INT8 hardware uses BF16. The first compact result for each width is checked against regular INT8. A mismatch returns the reference result and disables the compact kernel for that reader.
+
+Run the following command on a sharded model to compare both INT8 modes with warm plans, pinned weights and deterministic synthetic routing.
+
+```bash
+python bench_entropack.py /path/to/entropack_perexpert_3.4b_sharded --compact --heads 16 --tokens 30784
+```
+
+The benchmark verifies every output against INT8 (Fast) with zero tolerance. Peak allocations are listed in baseline and compact order. The first compact pass includes kernel initialization. Read the compact hit and fallback counters to confirm coverage. SSD bandwidth may dominate overall sampling even when this test shows a speedup.
+
+On RTX 5090, PerExpert 3.4b layer 10 with 16 heads and 30,784 tokens measured 256.02 ms for INT8 (Fast) and 222.76 ms for Compact E8 (13.0% less time, six samples per mode). The first compact pass took 254.65 ms. Peak PyTorch allocation was the same. Across layer 10 from three checkpoints (PerExpert 3.4b and standard 2.3b and 3.4b), 506 of 512 slabs were eligible. Compact codes and scales matched regular INT8 exactly on all 506.
+
+Before adding the automatic first-slab parity check, a two-step 640×352 sampler test on the same saved conditioning and seed as the page preparation test produced bit-identical video and audio latents. The second pass used Compact E8 for 8,444 of 9,216 expert slabs. It took 35.4 seconds compared with 34.3 seconds for the earlier INT8 (Fast) control. This disk-heavy run did not demonstrate a reliable sampling speedup. The isolated layer benchmark above includes the parity check.

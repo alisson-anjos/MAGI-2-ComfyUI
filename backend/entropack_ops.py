@@ -436,6 +436,10 @@ class EntroPackSlabReader:
         # Reuse MAGI-2-ComfyUI's verified SM120 Triton grouped GEMM when available (4-27x faster than Python loop!)
         self._grouped_mm = None
         self._build_tile_table = None
+        self._compact_kernel = None
+        self._compact_ok = {}
+        self._compact_verified: set[int] = set()
+        self.compact_hits = self.compact_fallbacks = 0
         self._use_int8 = False
         self._h16: Tensor | None = None
         if self.device.type == "cuda":
@@ -444,7 +448,7 @@ class EntroPackSlabReader:
 
                 self._grouped_mm = _grouped_mm_triton
                 self._build_tile_table = _build_tile_table
-                if self.entropack_compute == "INT8 (Fast)":
+                if self.entropack_compute in ("INT8 (Fast)", "INT8 (Compact E8)"):
                     from . import int8_experts
 
                     if int8_experts.usable(self.device):
@@ -457,14 +461,24 @@ class EntroPackSlabReader:
                             flush=True,
                         )
             except Exception as exc:
-                if self.entropack_compute == "INT8 (Fast)":
+                if self.entropack_compute in ("INT8 (Fast)", "INT8 (Compact E8)"):
                     print(
                         f"[MAGI2-EntroPack] INT8 (Fast) unavailable ({exc}); falling back to BF16 (Exact).",
                         flush=True,
                     )
 
+        if self._use_int8 and self.entropack_compute == "INT8 (Compact E8)" and self._decode_limit:
+            try:
+                from . import entropack_compact
+
+                self._compact_kernel = entropack_compact.prepare(torch.cuda.current_stream(self.device).device.index)
+            except Exception as exc:
+                print(f"[MAGI2-EntroPack] Compact E8 unavailable ({exc}); using INT8 (Fast).", flush=True)
+
     def stats(self) -> dict[str, int]:
         return {
+            "compact_hits": self.compact_hits,
+            "compact_fallbacks": self.compact_fallbacks,
             "decode_hits": self.decode_hits,
             "decode_misses": self.decode_misses,
             "decode_plans": len(self._decode_cache),
@@ -529,6 +543,7 @@ class EntroPackSlabReader:
         self._vram_used = 0
         self._gpu_slab.clear()
         self._ep_meta_cache.clear()
+        self._compact_ok.clear()
         self._slot_primed = [False, False]
 
     def _register_slab_bpps(self, ep_meta: dict[str, Any]) -> None:
@@ -944,7 +959,9 @@ class EntroPackSlabReader:
             self._bpp_cfgs[bpp] = cfg
         return cfg
 
-    def _decompress_gpu_blob(self, key: str, blob_gpu: Tensor, is_non_moe: bool = False) -> Tensor:
+    def _decompress_gpu_blob(
+        self, key: str, blob_gpu: Tensor, is_non_moe: bool = False, *, compact_shape=None,
+    ) -> Tensor | tuple[Tensor, Tensor]:
         cfg = self._cfg_for_key(key, is_non_moe=is_non_moe)
         cache = self._decode_cache
         use_cache = self._decode_limit and blob_gpu.is_cuda
@@ -958,6 +975,13 @@ class EntroPackSlabReader:
                         and saved.entropack_quant_state.numel() == blob_gpu.numel()
                         and saved.device == blob_gpu.device):
                     self.decode_hits += 1
+                    if compact_shape is not None and self._compact_kernel is not None:
+                        from . import entropack_compact
+
+                        compact = entropack_compact.decode(saved, compact_shape, self._h16, self._compact_kernel)
+                        if compact is not None:
+                            self.compact_hits += 1
+                            return compact
                     return self._ep.decompress(saved, cfg)
                 del cache[key]
                 self._decode_bytes -= size
@@ -992,6 +1016,24 @@ class EntroPackSlabReader:
             return True, cached_v
         blob_cpu = self._read_slab_cpu(key)
         self._cache_ep_meta_from_cpu(key, blob_cpu)
+        if self._compact_kernel is not None and key not in self._compact_ok and ".moe_mlp.W_" in key:
+            # Inspect the tiny symbol tables before H2D. Never synchronize a warm stream.
+            from .entropack_compact import fits
+
+            self._compact_ok[key] = False
+            parsed = self._ep_meta_cache.get(key)
+            if parsed and self._ct_views_fn is not None:
+                meta, offset, shape, dtype = parsed
+                try:
+                    # Rebase a direct read whose storage offset may be unaligned.
+                    views = self._ct_views_fn(torch.from_numpy(blob_cpu.numpy()), meta, offset)
+                    self._compact_ok[key] = (
+                        dtype == torch.bfloat16 and len(shape) == 2
+                        and views["layout"].tolist()[:2] == [shape[1], 11]
+                        and fits(views["stream_meta"].tolist())
+                    )
+                except (KeyError, ValueError, RuntimeError, TypeError):
+                    pass  # The regular decoder validates unknown formats.
         nbytes = int(blob_cpu.numel())
         if stream is not None:
             with torch.cuda.stream(stream):
@@ -1012,6 +1054,32 @@ class EntroPackSlabReader:
         if not from_v and self.vram_cache_bytes > 0:
             blob_gpu = self._maybe_cache_vram_slab(key, blob_gpu)
         return self._decompress_gpu_blob(key, blob_gpu, is_non_moe=is_non_moe)
+
+    def compact_weights(self, key, role, shape, blob=None):
+        """Use a warm E8 plan when possible. A cold or wide slab uses ordinary INT8."""
+        from . import int8_experts
+
+        if blob is None:
+            kept, blob = self._stage_slab_h2d(key, role)
+            if not kept and self.vram_cache_bytes > 0:
+                blob = self._maybe_cache_vram_slab(key, blob)
+        result = self._decompress_gpu_blob(key, blob, compact_shape=shape if self._compact_ok.get(key) else None)
+        if isinstance(result, tuple):
+            # Verify the first eligible slab of each width on this installation.
+            # The input slot is still held until both decoders have finished.
+            if shape[-1] in self._compact_verified:
+                return result
+            regular = self._decompress_gpu_blob(key, blob)
+            reference = int8_experts.rotate_quant_weights(regular.reshape(shape), self._h16)
+            if all(torch.equal(a, b) for a, b in zip(result, reference)):
+                self._compact_verified.add(shape[-1])
+                return result
+            self._compact_kernel = None
+            self.compact_fallbacks += 1
+            print("[MAGI2-EntroPack] Compact E8 parity check failed. Using INT8 (Fast).", flush=True)
+            return reference
+        self.compact_fallbacks += 1
+        return int8_experts.rotate_quant_weights(result.reshape(shape), self._h16)
 
     def load_param(self, logical_key: str, device: torch.device | None = None) -> Tensor:
         """Load a raw or ``linear_entropack`` non-MoE parameter into ``device`` (cached in RAM/VRAM)."""
@@ -1154,6 +1222,7 @@ class EntroPackSlabReader:
         cur_h = -1
         xh: Tensor | None = None
         x_pair: tuple[Tensor, Tensor] | None = None
+        compact = use_int8_layer and getattr(self, "_compact_kernel", None) is not None
         written_heads: set[int] = set()
 
         def _flush_cur_head() -> None:
@@ -1199,13 +1268,18 @@ class EntroPackSlabReader:
                         g_blob = self._maybe_cache_vram_slab(gu_key, g_blob)
                     if not d_v and self.vram_cache_bytes > 0:
                         d_blob = self._maybe_cache_vram_slab(dn_key, d_blob)
+                if compact:
+                    w_gu_i8, gu_sc = self.compact_weights(gu_key, "gu", (cs, 2 * d_expert, D), g_blob if use_pp else None)
+                    w_dn_i8, dn_sc = self.compact_weights(dn_key, "dn", (cs, D, d_expert), d_blob if use_pp else None)
+                elif use_pp:
                     w_gu = self._decompress_gpu_blob(gu_key, g_blob).reshape(cs, 2 * d_expert, D)
                     w_dn = self._decompress_gpu_blob(dn_key, d_blob).reshape(cs, D, d_expert)
-                    self._compute_done[slot].record(compute_stream)
                 else:
                     w_gu = self.decode_slab_gpu(gu_key, role="gu").reshape(cs, 2 * d_expert, D)
                     w_dn = self.decode_slab_gpu(dn_key, role="dn").reshape(cs, D, d_expert)
 
+                if use_pp:
+                    self._compute_done[slot].record(compute_stream)
                 slab_tok_total = int(slab_toks.numel())
                 first = int(gu_key.rsplit("_", 1)[1]) % slabs_per_head * cs
                 # Bound per-slab activation peak on long videos (115k-343k tokens) so gu/hid never blow up VRAM.
@@ -1213,10 +1287,11 @@ class EntroPackSlabReader:
                 if use_int8_layer and _i8e is not None and self._h16 is not None and self._build_tile_table is not None:
                     assert x_pair is not None
                     x_i8, x_sc = x_pair
-                    w_gu_i8, gu_sc = _i8e.rotate_quant_weights(w_gu, self._h16)
-                    del w_gu
-                    w_dn_i8, dn_sc = _i8e.rotate_quant_weights(w_dn, self._h16)
-                    del w_dn
+                    if not compact:
+                        w_gu_i8, gu_sc = _i8e.rotate_quant_weights(w_gu, self._h16)
+                        del w_gu
+                        w_dn_i8, dn_sc = _i8e.rotate_quant_weights(w_dn, self._h16)
+                        del w_dn
                     if slab_tok_total <= _max_slab_toks:
                         tab, bm = self._build_tile_table(slab_counts, self.device)
                         hid = _i8e.hidden(x_i8, x_sc, slab_toks.int(), w_gu_i8, gu_sc, tab, bm)
@@ -1416,6 +1491,8 @@ class EntroPackMagi2Wrapper:
             entropack_compute=entropack_compute,
         )
         compute_str = "INT8 (Fast)" if getattr(self.reader, "_use_int8", False) else "BF16 (Exact)"
+        if getattr(self.reader, "_compact_kernel", None) is not None:
+            compute_str = "INT8 (Compact E8)"
         print(
             f"[MAGI2-EntroPack] Auto-plan ({self.hw.device_name}, sm_{self.hw.compute_capability[0]}{self.hw.compute_capability[1]}): "
             f"bpp={self.reader.target_bpp}{' (MIXED)' if self.reader.is_mixed_bpp else ''} (non_moe={self.reader.non_moe_bpp}, chunk={self.reader.chunk_experts}) | "

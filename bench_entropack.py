@@ -94,10 +94,15 @@ def benchmark(args):
     torch.manual_seed(42)
     torch.use_deterministic_algorithms(True)
     mode = "INT8 (Fast)" if args.int8 else "BF16 (Exact)"
+    if args.compact:
+        mode = "INT8 (Compact E8)"
     reader = EntroPackSlabReader(args.model, entropack_compute=mode, prefetch_ahead=0)
     try:
         if args.int8 and not reader._use_int8:
             raise RuntimeError("INT8 is unavailable on this system")
+        kernel = reader._compact_kernel
+        if args.compact and kernel is None:
+            raise RuntimeError("Compact E8 is unavailable")
         limit = reader._decode_limit
         if not limit:
             raise ValueError("Enable MAGI2_EP_PLAN_LIMIT for the comparison")
@@ -127,7 +132,10 @@ def benchmark(args):
         out = torch.empty(n, heads, 512, device="cuda", dtype=torch.bfloat16)
 
         def run(enabled):
-            reader._decode_limit = limit if enabled else 0
+            if args.compact:
+                reader._compact_kernel = kernel if enabled else None
+            else:
+                reader._decode_limit = limit if enabled else 0
             torch.cuda.synchronize()
             start = time.perf_counter()
             reader.run_layer_experts(
@@ -153,9 +161,14 @@ def benchmark(args):
         cold = run(True)
         extra = torch.cuda.memory_allocated() - before
         torch.testing.assert_close(out, ref, rtol=0, atol=0)
+        if args.compact and (not reader.compact_hits or reader._compact_kernel is None):
+            raise RuntimeError("No compatible slabs for Compact E8")
         samples = [[], []]
+        peaks = [0, 0]
         for enabled in [False, True, True, False] * args.rounds:
+            torch.cuda.reset_peak_memory_stats()
             samples[enabled].append(run(enabled))
+            peaks[enabled] = max(peaks[enabled], torch.cuda.max_memory_allocated())
             torch.testing.assert_close(out, ref, rtol=0, atol=0)
         a, b = map(statistics.median, samples)
         print(
@@ -169,7 +182,8 @@ def benchmark(args):
                     "tokens": n,
                     "bytes": sum(t.numel() for t in data.values()),
                     "baseline_ms": a,
-                    "cached_ms": b,
+                    "compact_ms" if args.compact else "cached_ms": b,
+                    "peak_allocated_bytes": peaks,
                     "first_cached_ms": cold,
                     "extra_allocated_bytes": extra,
                     "reduction_percent": 100 * (1 - b / a),
@@ -197,7 +211,10 @@ if __name__ == "__main__":
         action="store_true",
         help="Compare direct reads with and without page preparation on Linux",
     )
+    parser.add_argument("--compact", action="store_true", help="Compare warmed INT8 Fast and Compact E8")
     args = parser.parse_args()
+    if args.compact and args.loading:
+        parser.error("--compact and --loading are separate experiments")
     if min(args.tokens, args.rounds) < 1:
         parser.error("tokens and rounds must be positive")
     if args.loading:

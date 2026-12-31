@@ -219,6 +219,7 @@ class DynamicEntroPackSlabReader:
         self._build_tile_table = ref._build_tile_table
         self._use_int8 = getattr(ref, "_use_int8", False)
         self._h16 = getattr(ref, "_h16", None)
+        self._compact_kernel = ref._compact_kernel
 
     @property
     def _ram_used(self) -> int:
@@ -230,6 +231,8 @@ class DynamicEntroPackSlabReader:
 
     def stats(self) -> dict[str, Any]:
         return {
+            "compact_hits": sum(r.compact_hits for r in self.readers),
+            "compact_fallbacks": sum(r.compact_fallbacks for r in self.readers),
             "decode_hits": sum(r.decode_hits for r in self.readers),
             "decode_misses": sum(r.decode_misses for r in self.readers),
             "decode_plans": sum(len(r._decode_cache) for r in self.readers),
@@ -372,8 +375,13 @@ class DynamicEntroPackSlabReader:
             reader = self.readers[ti]
             xh = x_heads[pos]
             h = active_heads[pos]
-            w_gu = reader.decode_slab_gpu(gu_key, role="gu").reshape(cs, 2 * d_expert, D)
-            w_dn = reader.decode_slab_gpu(dn_key, role="dn").reshape(cs, D, d_expert)
+            compact = use_int8_layer and reader._compact_kernel is not None
+            if compact:
+                w_gu_i8, gu_sc = reader.compact_weights(gu_key, "gu", (cs, 2 * d_expert, D))
+                w_dn_i8, dn_sc = reader.compact_weights(dn_key, "dn", (cs, D, d_expert))
+            else:
+                w_gu = reader.decode_slab_gpu(gu_key, role="gu").reshape(cs, 2 * d_expert, D)
+                w_dn = reader.decode_slab_gpu(dn_key, role="dn").reshape(cs, D, d_expert)
 
             slab_tok_total = int(slab_toks.numel())
             if use_int8_layer and _i8e is not None and self._h16 is not None and self._build_tile_table is not None:
@@ -382,9 +390,10 @@ class DynamicEntroPackSlabReader:
                     x_pair = _i8e.round_rows(xh, self._h16)
                     rounded_heads[pos] = x_pair
                 x_i8, x_sc = x_pair
-                w_gu_i8, gu_sc = _i8e.rotate_quant_weights(w_gu, self._h16)
-                w_dn_i8, dn_sc = _i8e.rotate_quant_weights(w_dn, self._h16)
-                del w_gu, w_dn
+                if not compact:
+                    w_gu_i8, gu_sc = _i8e.rotate_quant_weights(w_gu, self._h16)
+                    w_dn_i8, dn_sc = _i8e.rotate_quant_weights(w_dn, self._h16)
+                    del w_gu, w_dn
                 if slab_tok_total <= _max_slab_toks:
                     tab, bm = self._build_tile_table(slab_counts, self.device)
                     hid = _i8e.hidden(x_i8, x_sc, slab_toks.int(), w_gu_i8, gu_sc, tab, bm)
