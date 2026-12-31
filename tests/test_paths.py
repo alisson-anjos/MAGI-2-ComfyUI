@@ -186,3 +186,15 @@ def test_lf_progressive_dropdown_discovery_and_auto_resolve(root):
         "2.0 bpw (2-bit Pure, 118GB)",
     )
     assert paths.resolve_progressive_experts(qtip, "", "Off") == (None, "Off")
+
+
+def test_every_published_model_file_is_in_the_list(root):
+    files = [f"entropack_{size}_unified.safetensors" for size in ("1.7b", "2b", "2.3b", "3b", "3.4b")]
+    (root / "sub").mkdir()
+    for name in files[:4]:
+        (root / name).touch()
+    (root / "sub" / files[4]).touch()
+    (root / "some_other_model.safetensors").touch()
+    found = paths.discover_models("model")
+    assert sorted(found) == sorted(files)
+    assert paths.resolve_asset("model", files[4]) == root / "sub" / files[4]

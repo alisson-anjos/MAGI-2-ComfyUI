@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -118,20 +121,43 @@ def test_telemetry_simulations_and_svg(tmp_path: Path) -> None:
         target_bpp=3.4,
         total_steps=8,
         moe_total_bytes=200 * 1024**3,
-        ram_available_bytes=70 * 1024**3,
-        vram_free_bytes=30 * 1024**3,
-        supports_int8_tc=True,
-        ping_pong_enabled=False,
     )
     tel.begin_step(1)
-    tel.add(ssd_ms=40000, h2d_ms=3800, decode_ms=3100, gemm_ms=2500, ssd_bytes=150 * 10**9)
+    tel.add(ssd_ms=40000, ssd_bytes=150 * 10**9)
     tel.end_step(52000)
     svg = tmp_path / "sim.svg"
     rep = tel.format_report(save_svg_path=svg)
     assert "Current (live)" in rep
-    assert "INT8+ConvRot v2" in rep
-    assert "REAP 50% prune" in rep
+    names = [p.name for p in tel.simulate()]
+    assert names[0] == "Current (live)" and set(names[1:]) == {"EntroPack 2.3b", "All experts in RAM"}
+    assert tel.simulate()[-1].step_s == 12.0  # what is left without the waiting
     assert svg.is_file() and "<polyline" in svg.read_text(encoding="utf-8")
+
+
+def test_the_panel_tells_the_card_from_the_disk() -> None:
+    from backend.entropack_telemetry import EntroPackTelemetry
+
+    seen: list[dict] = []
+    tel = EntroPackTelemetry(enabled=True, target_bpp=3.4, moe_total_bytes=200 * 1024**3, attention="Default", tokens=115_000, sim_cb=seen.append)
+    tel.begin_step(2)
+    tel.add(ssd_ms=1000, ssd_bytes=150 * 10**9)
+    tel.end_step(100_000)
+    assert seen[-1]["ssd_mb_s"] == 1500.0 and len(seen[-1]["sims"]) == 1 and "Spark" in seen[-1]["tip"]
+    tel.begin_step(3)
+    tel.add(ssd_ms=60_000, ssd_bytes=150 * 10**9)
+    tel.end_step(100_000)
+    assert "60%" in seen[-1]["tip"] and len(seen[-1]["sims"]) == 3
+
+
+def test_time_left_follows_the_recent_steps() -> None:
+    from backend.times import remaining
+
+    assert remaining([], 0.5, 0.02, 8) is None
+    assert remaining([], 60.0, 0.25, 8) == 180.0 + 7 * 240.0
+    assert remaining([237.0], 1.0, 0.02, 8) == 236.0 + 6 * 237.0  # only the slow one is known yet
+    assert remaining([237.0], 44.0, 0.5, 8) == 44.0 + 6 * 88.0
+    assert remaining([237.0, 88.0, 73.0], 0.0, 0.0, 8) == 5 * 88.0
+    assert remaining([1.0] * 8, 0.0, 0.0, 8) == 0.0
 
 
 def test_single_file_entropack_reader(tmp_path: Path) -> None:
@@ -527,3 +553,13 @@ def test_per_slab_bpp_from_shard_and_single_file_meta(tmp_path, monkeypatch):
     assert r2._cfg_for_key(f"{gu_prefix}.ep_slab_001")["target_bpp"] == 1.4
     r2.close()
 
+
+def test_entropack_loads_when_another_node_replaced_numpy_bool():
+    pytest.importorskip("cupy")
+    pytest.importorskip("entropack")
+    code = ("import numpy as np; np.bool = bool\n"
+            "from backend.entropack_ops import _import_entropack\n"
+            "_import_entropack(); import cupy; assert str(np.dtype('?')) == 'bool'")
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-800:]

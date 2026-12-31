@@ -3,7 +3,7 @@ from pathlib import Path
 
 import torch
 
-from backend.unipc_rf import NAME, UniPC2, schedule
+from backend.unipc_rf import NAME, SHIFTED, UniPC2, schedule
 from backend.samplers import coupled_audio_sigma, MAGI2_SAMPLERS
 
 
@@ -13,10 +13,12 @@ def test_examples():
         graph = json.loads(path.read_text())
         if "nodes" in graph:
             names = [n["widgets_values"][3] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
+            steps = [n["widgets_values"][2] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
         else:
             names = [n["inputs"]["sampler_name"] for n in graph.values() if n["class_type"] == "MAGI2Sampler"]
-        expected = "euler" if "_mhc" in path.name else NAME  # the mHC Cache workflow uses Euler, UniPC2 can cause ghosting
-        assert names and all(name == expected for name in names), path
+            steps = [n["inputs"]["steps"] for n in graph.values() if n["class_type"] == "MAGI2Sampler"]
+        assert names and all(name == NAME for name in names), path
+        assert steps and all(n == 8 for n in steps), path  # LogSNR can cause ghosting with few steps
 
 
 def test_paired_grid():
@@ -56,3 +58,20 @@ def test_resume(tmp_path):
     for original, copy, x in zip(solvers, restored, xs):
         assert torch.equal(original.advance(x, x.sin(), grid[4], grid[5]),
                            copy.advance(x, x.sin(), grid[4], grid[5]))
+
+
+def test_shifted_unipc_training_times():
+    from backend.unipc_rf import shifted_pair
+
+    assert SHIFTED in MAGI2_SAMPLERS
+    v, a = shifted_pair(4, 7, 3)
+    torch.testing.assert_close(v, torch.tensor([1., 21/22, .875, .7, 0.]))
+    torch.testing.assert_close(a, torch.tensor([1., .9, .75, .5, 0.]))
+    for grid in (v, a):
+        x = torch.tensor([3.])
+        solver = UniPC2()
+        for s, t in zip(grid, grid[1:]):
+            x = solver.advance(x, torch.tensor([2.]), s, t)
+        torch.testing.assert_close(x, torch.ones_like(x))
+    delayed, _ = shifted_pair(4, 7, 3, [{"first_step": 2}])
+    torch.testing.assert_close(delayed[1], torch.tensor(105/106))

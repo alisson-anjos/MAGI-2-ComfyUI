@@ -133,15 +133,19 @@ function createPanel(node) {
     simHead.style.cssText = "display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#8ea3d8;margin-bottom:3px;white-space:nowrap;gap:6px";
     const simTitle = document.createElement("span");
     simTitle.style.cssText = `color:${C.cyan};font-weight:700;letter-spacing:.04em`;
-    simTitle.textContent = "LIVE SIMULATIONS";
+    simTitle.textContent = "LIVE METRICS";
     const simMeta = document.createElement("span");
     simMeta.style.cssText = "font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:auto";
     const simCopy = document.createElement("button");
     simCopy.type = "button";
-    simCopy.title = "Copy live metrics & speedup simulations (Markdown)";
+    simCopy.title = "Copy the live metrics";
     simCopy.textContent = "Copy";
     simCopy.style.cssText = `background:${C.track};border:1px solid ${C.line};color:${C.text};border-radius:4px;padding:1px 6px;font:600 9.5px system-ui;cursor:pointer;margin-left:4px`;
     simHead.append(simTitle, simMeta, simCopy);
+
+    const waitedPct = (latest) => Math.round(((latest.ssd_ms || 0) / Math.max(1, latest.total_ms || 1)) * 100);
+    // The first step is the slowest, so the time counted from it alone is too high.
+    const etaText = () => (state.eta_s == null ? "time left unknown" : `${state.eta_is_high ? "at most " : "about "}${fmtSec(state.eta_s)} left`);
 
     async function copySimReport() {
         const d = lastSimData;
@@ -151,14 +155,15 @@ function createPanel(node) {
         const lines = [
             `MAGI-2 Live Metrics (${d.backend_label || "MAGI-2"}) — ${d.device_name || "GPU"}`,
             `Run: ${plan.width}x${plan.height}, ${plan.seconds}s @ ${plan.fps}fps, ${d.total_steps || plan.steps} steps, ${d.target_bpp}b`,
-            `Current: ${(latest.total_ms / 1000 || 0).toFixed(1)}s/step (${((latest.total_ms / 1000 || 0) * (d.total_steps || plan.steps) / 60).toFixed(1)} min total)`,
+            `Step ${latest.step_idx || 1}: ${(latest.total_ms / 1000 || 0).toFixed(1)}s${(d.steps || []).length ? ` (finished: ${d.steps.map((s) => `${(s.total_ms / 1000).toFixed(0)}s`).join(", ")})` : ""}`,
+            state.phase === "done" ? `Time: ${fmtSec(state.elapsed_s)}` : `Time: ${fmtSec(state.elapsed_s)} so far, ${etaText()}`,
         ];
         if (d.has_breakdown !== false) {
-            lines.push(`Cache: Disk ${(Number(d.ssd_mb_s || 0) / 1000).toFixed(1)} GB/s | GPU hits: ${latest.vram_hits || 0} | RAM hits: ${latest.ram_hits || 0} | Cold reads: ${latest.ssd_reads || 0}`);
+            lines.push(`Disk: ${(Number(d.ssd_mb_s || 0) / 1000).toFixed(1)} GB/s on average, the card waited ${waitedPct(latest)}% of the step | Experts from the card: ${latest.vram_hits || 0}, RAM: ${latest.ram_hits || 0}, disk: ${latest.ssd_reads || 0}`);
         }
-        if ((d.sims || []).length) {
-            lines.push("Speedup estimates:");
-            for (const s of d.sims) {
+        if ((d.sims || []).length > 1) {
+            lines.push("Estimates:");
+            for (const s of d.sims.slice(1)) {
                 lines.push(`- ${s.name}: ${s.step_s}s/step (${s.speedup_vs_current.toFixed(1)}x)${s.note ? ` — ${s.note}` : ""}`);
             }
         }
@@ -194,7 +199,7 @@ function createPanel(node) {
     simSub.style.cssText = "display:flex;justify-content:space-between;font-size:9.5px;color:#8ea3d8;margin-bottom:2px;font-variant-numeric:tabular-nums";
     const simSubL = document.createElement("span");
     const simSubR = document.createElement("span");
-    simSubR.textContent = "Estimated speed (hover column for tips)";
+    simSubR.textContent = "Estimates (hover for details)";
     simSub.append(simSubL, simSubR);
     const simCv = document.createElement("canvas");
     simCv.style.cssText = "display:block;width:100%;height:100px;cursor:pointer";
@@ -279,11 +284,11 @@ function createPanel(node) {
 
         const latest = data.latest || {};
         const lbl = data.backend_label || "ENTROPACK";
-        simTitle.textContent = `${lbl} · LIVE SIMULATIONS`;
+        simTitle.textContent = `${lbl} · LIVE METRICS`;
         if (data.has_breakdown === false) {
             simMeta.textContent = `${(latest.total_ms / 1000 || 0).toFixed(0)}s/step · Free RAM ${data.ram_avail_gb || 0}G`;
         } else {
-            simMeta.textContent = `${data.target_bpp}b · Disk ${(Number(data.ssd_mb_s || 0) / 1000).toFixed(1)} GB/s · V:${latest.vram_hits || 0} R:${latest.ram_hits || 0}`;
+            simMeta.textContent = `${data.target_bpp}b · Disk ${(Number(data.ssd_mb_s || 0) / 1000).toFixed(1)} GB/s · waited ${waitedPct(latest)}%`;
         }
 
         // Left half: live layer latency sparkline; right half: crisp simulation line chart
@@ -309,21 +314,14 @@ function createPanel(node) {
             ctx.strokeStyle = C.cyan;
             ctx.lineWidth = 2;
             ctx.stroke();
-            simSubL.textContent = `Layer ${(data.layer_idx || 0) + 1}: ${vals[vals.length - 1].toFixed(0)} ms` + (data.has_breakdown !== false ? " (shade=Disk)" : "");
+            simSubL.textContent = `Layer ${(data.layer_idx || 0) + 1}: ${vals[vals.length - 1].toFixed(0)} ms` + (data.has_breakdown !== false ? " (shade = waiting for the disk)" : "");
         }
 
         const labelMap = {
             "Current (live)": "Now",
-            "+ INT8+ConvRot v2": "+INT8",
-            "Tier -> 2.3b": "2.3b",
-            "Tier -> 2.0b": "2.0b",
-            "+ REAP 50% prune": "Prune",
-            "+ 100% RAM cache": "AllRAM",
-            "+ RAM + INT8 v2": "RAM+I8",
-            "DMD2 8 steps": "8st",
-            "DMD2 6 steps": "6st",
-            "Spark / Sparse": "Sparse",
-            "Balanced Reuse": "Reuse",
+            "EntroPack 2.3b": "2.3b",
+            "EntroPack 2b": "2b",
+            "All experts in RAM": "RAM",
         };
         const sims = data.sims || [];
         simPoints = [];
@@ -383,11 +381,8 @@ function createPanel(node) {
         } else {
             const tot = Math.max(1, latest.total_ms || 1);
             const segs = [
-                ["Disk read", latest.ssd_ms || 0, C.coral],
-                ["RAM to GPU", latest.h2d_ms || 0, C.sky],
-                ["Unpack weights", latest.decode_ms || 0, C.indigo],
-                ["GPU math", latest.gemm_ms || 0, C.cyan],
-                ["Attention / other", latest.other_ms || 0, "#334155"],
+                ["Waiting for the disk", latest.ssd_ms || 0, C.coral],
+                ["Card working", Math.max(0, tot - (latest.ssd_ms || 0)), "#334155"],
             ];
             simBar.innerHTML = segs
                 .map(([n, ms, col]) => {
@@ -413,7 +408,7 @@ function createPanel(node) {
         ctx.fillStyle = C.soft;
         ctx.font = "600 11px system-ui, -apple-system, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Live simulations armed", cw / 2, ch / 2 - 6);
+        ctx.fillText("Live metrics are on", cw / 2, ch / 2 - 6);
         ctx.fillStyle = C.muted;
         ctx.font = "10px system-ui, -apple-system, sans-serif";
         ctx.fillText("Click Queue Prompt — charts appear from Layer 1", cw / 2, ch / 2 + 12);
@@ -421,7 +416,7 @@ function createPanel(node) {
         simSubL.textContent = "Waiting for Layer 1…";
         simMeta.textContent = "Ready";
         simBar.innerHTML = "";
-        simTip.textContent = "Shows live step speed and hoverable speedup tips during sampling.";
+        simTip.textContent = "Shows the speed of every step and what holds it back.";
         simPoints = [];
     }
 
@@ -472,7 +467,7 @@ function createPanel(node) {
             badge.style.color = C.cyan;
             badge.textContent = `STEP ${state.step}/${steps} · L${state.layer}/40`;
             headline.textContent = `Denoising step ${state.step} of ${steps} · layer ${state.layer}/40`;
-            subnote.textContent = `${plan.speedMode} · elapsed ${fmtSec(state.elapsed_s)} · ETA ${fmtSec(state.eta_s)}`;
+            subnote.textContent = `${plan.speedMode} · elapsed ${fmtSec(state.elapsed_s)} · ${etaText()}`;
         } else if (state.phase === "start") {
             badge.style.color = C.sky;
             badge.textContent = "STARTING";
@@ -556,13 +551,14 @@ function createPanel(node) {
 
         ctx.font = "600 10px system-ui";
         ctx.fillStyle = C.soft;
-        const uniPC = widgetValue(node, "sampler_name", "euler") === "unipc2_bh2_logsnr"
-            && !node.inputs?.some(input => input.name === "sampler" && input.link != null);
+        const algorithm = node.inputs?.some(input => input.name === "sampler" && input.link != null)
+            ? "custom" : widgetValue(node, "sampler_name", "euler");
+        const uniPC = algorithm === "unipc2_bh2_logsnr";
         const baseTime = (i) => {
             if (!uniPC || steps < 3 || i === 0 || i === steps) return 1 - i / steps;
             return 1 / (1 + Math.pow(15, 2 * (i - 1) / (steps - 2) - 1));
         };
-        ctx.fillText(uniPC ? "UNIPC2 BH2 LOGSNR" : "SHIFTED EULER SCHEDULE", 10, c2Y + 13);
+        ctx.fillText(uniPC ? "UNIPC2 BH2 LOGSNR" : algorithm === "unipc2_bh2_shifted" ? "UNIPC2 BH2 SHIFTED" : "SHIFTED EULER SCHEDULE", 10, c2Y + 13);
         ctx.textAlign = "right";
         ctx.fillStyle = C.cyan;
         ctx.fillText(`● video s=${plan.vShift.toFixed(1)}`, W - 92, c2Y + 13);

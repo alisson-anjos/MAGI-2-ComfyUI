@@ -1197,11 +1197,14 @@ def sample_latents(
     sigmas_sched = build_video_sigmas(int(steps), scheduler=scheduler, video_shift=float(video_shift), sigmas_override=sigmas)
     eff_steps = max(1, int(sigmas_sched.numel()) - 1)
     from . import unipc_rf
-    use_unipc = sampler is None and sampler_name == unipc_rf.NAME
+    use_unipc = sampler is None and sampler_name in (unipc_rf.NAME, unipc_rf.SHIFTED)
     if use_unipc:
         if sigmas is not None or scheduler != "magi2_shifted":
-            raise ValueError("unipc2_bh2_logsnr uses its own grid. Select magi2_shifted and disconnect SIGMAS.")
-        sigmas_sched = unipc_rf.schedule(eff_steps, float(video_shift))
+            raise ValueError(f"{sampler_name} requires magi2_shifted. Disconnect SIGMAS.")
+        if sampler_name == unipc_rf.SHIFTED:
+            sigmas_sched, shifted_audio = unipc_rf.shifted_pair(eff_steps, video_shift, audio_shift, loras)
+        else:
+            sigmas_sched = unipc_rf.schedule(eff_steps, float(video_shift))
     use_official_euler = (
         sampler is None
         and sigmas is None
@@ -1219,6 +1222,8 @@ def sample_latents(
     solvers = [unipc_rf.UniPC2() for _ in range(2 * batch_n)] if use_unipc else []
 
     def native_times():
+        if use_unipc and sampler_name == unipc_rf.SHIFTED:
+            return sigmas_sched, shifted_audio
         if use_unipc:
             from .samplers import coupled_audio_sigma
             audio = [coupled_audio_sigma(float(v), video_shift, audio_shift)[0] for v in sigmas_sched]
@@ -1258,10 +1263,11 @@ def sample_latents(
 
     from .entropack_ops import EntroPackMagi2Wrapper, is_entropack_dir
 
+    from . import mhc_cache
+
     _is_ep = is_entropack_dir(model_path)
     if cache_mode == "mHC Cache":
-        if not _is_ep or not use_native or batch_n != 1 or small_steps or loras or eff_steps < 8:
-            raise ValueError("mHC Cache requires EntroPack, default shifted Euler or UniPC2 BH2 LogSNR, 8+ steps, one clip, Grow off and no LoRA.")
+        mhc_cache.check_settings(_is_ep, use_native, eff_steps, batch_n, bool(small_steps), bool(loras), f"{sampler_name}, {scheduler}")
     if show_simulations and sim_cb is not None and not _is_ep:
         import os
         import time as _time
@@ -1355,8 +1361,7 @@ def sample_latents(
             direct_io=swap.direct_io,
         )
         if cache_mode == "mHC Cache":
-            from .mhc_cache import StreamCache
-            wrapper.stream_cache = StreamCache(eff_steps)
+            wrapper.stream_cache = mhc_cache.StreamCache(eff_steps)
     else:
         wrapper = StreamingMagi2Wrapper(
             model,
@@ -1394,16 +1399,25 @@ def sample_latents(
 
     def _use_less_memory(error: Exception | None = None) -> bool:
         """The card is full: keep the finished steps and prepare to repeat only this one."""
+        nonlocal cache_mode
         if swap.vram_preset == "Manual" or (batch_n != 1 and not joined) or rescues[0] == 2:
             return False
         if error is not None:
             print(f"[MAGI2-W4A8] {str(error).splitlines()[0]}", flush=True)
+        had_copy = _is_ep and wrapper.stream_cache is not None
+        if had_copy:
+            wrapper.stream_cache, cache_mode = None, "Off (Exact)"
+            print("[MAGI2-W4A8] mHC Cache is off for the rest of this video: its copy does not fit on the card", flush=True)
         had_cache = _is_ep and wrapper.vram_cache_bytes > 0
         wrapper.free_card()
         if had_cache:  # often enough, and working memory in RAM costs 10 s and more in every step
             gc.collect()
             torch.cuda.empty_cache()
             print(f"[MAGI2-W4A8] The card is full. Step {step_counter[0] + 1} starts again without model parts on the card; the finished steps are kept", flush=True)
+            return True
+        if had_copy:
+            gc.collect()
+            torch.cuda.empty_cache()
             return True
         rescues[0] += 1
         if rescues[0] == 1 and joined:
@@ -1486,7 +1500,7 @@ def sample_latents(
         small_count = sum(g != grid for g in step_grids)
     if small_count:
         if not use_native or batch_n > 1:
-            raise ValueError("Grow works with euler or unipc2_bh2_logsnr, scheduler magi2_shifted, the default shifts, one prompt and batch_size 1.")
+            raise ValueError("Grow works with euler or UniPC2 BH2, scheduler magi2_shifted, the default shifts, one prompt and batch_size 1.")
         save_resume_checkpoint = False
         for g in dict.fromkeys(step_grids):
             step_seqs[g] = clip_seqs[0] if g == grid else Sequence(
@@ -1518,6 +1532,9 @@ def sample_latents(
     seq_lens = [s.valid for s in seqs_unique]
     tok_desc = str(seq_lens[0]) if len(set(seq_lens)) == 1 else f"{min(seq_lens)}-{max(seq_lens)} (var)"
     print(f"[MAGI2-W4A8] Denoising {tok_desc} tokens (batch={batch_n}, prompts={len(seqs_unique)}) ...", flush=True)
+    if _is_ep:
+        wrapper.reader.long_video = max(seq_lens) > 60000
+        wrapper.telemetry.attention, wrapper.telemetry.tokens = str(attention_backend), int(max(seq_lens))
     auto = swap.vram_preset != "Manual"
     if local_seconds is not None:
         if batch_n > 1 or cache_mode != "Off (Exact)" or device.type != "cuda":
@@ -1532,6 +1549,14 @@ def sample_latents(
     if device.type == "cuda":
         free_gb = card_memory.free_gb(device)
         card_memory.set_limit(device, free_gb - 0.7)
+    if cache_mode == "mHC Cache" and device.type == "cuda":
+        tokens = max(seq_lens)
+        if not mhc_cache.fits(tokens, memory_needed(tokens), free_gb):
+            # A full card does not always stop with an error: under Windows it goes on in RAM until the computer hangs.
+            cache_mode, wrapper.stream_cache = "Off (Exact)", None
+            print(f"[MAGI2-W4A8] mHC Cache is off for this video: its copy needs {mhc_cache.copy_gb(tokens):.0f} GB more on the card, and together "
+                  f"that is {memory_needed(tokens) + mhc_cache.copy_gb(tokens):.0f} of {free_gb:.0f} GB free. The video is made without it (Exact). "
+                  "For the cache choose a smaller or shorter video, or fewer fps.", flush=True)
     if joined:
         from .clips import JoinedClips
 
@@ -1550,7 +1575,7 @@ def sample_latents(
     elif auto and device.type == "cuda":
         tokens = max(seq_lens)
         if cache_mode == "mHC Cache":
-            free_gb -= tokens * (24576 * 2 + 64) / 2**30
+            free_gb -= mhc_cache.copy_gb(tokens)
         fitting = cache_that_fits(vram_cache_gb, free_gb, tokens, batch_n)
         in_ram = batch_n == 1 and cache_mode == "Off (Exact)" and (memory_needed(tokens) > free_gb or local is not None)
         if in_ram:

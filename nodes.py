@@ -306,6 +306,7 @@ _CACHE_MODES = [
 
 _MAGI2_SAMPLERS = [
     "unipc2_bh2_logsnr",
+    "unipc2_bh2_shifted",
     "euler",
     "euler_ancestral",
     "heun",
@@ -358,7 +359,7 @@ class MAGI2W4A8Sampler:
                     "tooltip": "Clip length. 0 makes a single image (connect Decode images to Save Image). Clips above 15 s work but were tested less.",
                 }),
                 "fps": ([12.5, 25.0], {"default": 12.5}),
-                "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
+                "steps": ("INT", {"default": 8, "min": 1, "max": 32}),
                 "top_k": ("INT", {"default": 8, "min": 1, "max": 8}),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "cache_mode": (_CACHE_MODES, {
@@ -374,7 +375,7 @@ class MAGI2W4A8Sampler:
                 "first_frame": ("MAGI2_FIRST_FRAME",),
                 "sampler_name": (_MAGI2_SAMPLERS, {
                     "default": "euler",
-                    "tooltip": "UniPC2 BH2 uses the paired LogSNR grid with magi2_shifted. A SAMPLER wire overrides this choice.",
+                    "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. A SAMPLER wire overrides this choice.",
                 }),
                 "scheduler": (_MAGI2_SCHEDULERS, {
                     "default": "magi2_shifted",
@@ -1211,12 +1212,12 @@ class MAGI2Sampler:
                 "positive": ("MAGI2_COND",),
                 "latent_image": ("MAGI2_LATENT",),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
-                "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
-                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_logsnr", "tooltip": "UniPC2 BH2 uses a paired video/audio LogSNR grid. Keep magi2_shifted and disconnect SIGMAS."}),
+                "steps": ("INT", {"default": 8, "min": 1, "max": 32}),
+                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_logsnr", "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. Keep magi2_shifted and disconnect SIGMAS."}),
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",
-                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache. mHC Cache approximates middle layers on alternate steps. EntroPack only, Euler or UniPC2 BH2 LogSNR, one clip, Grow off, no LoRA. Quality may change.",
+                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache. mHC Cache approximates middle layers on alternate steps. EntroPack only, Euler or UniPC2 BH2, one clip, Grow off, no LoRA. Quality may change.",
                 }),
             },
             "optional": {
@@ -1247,7 +1248,7 @@ class MAGI2Sampler:
                     "default": "Off",
                     "tooltip": "Experimental, for large or long videos. The video starts small, where the scene is decided, and grows to its full size: "
                                "much faster. 2 sizes = the first third of the steps at half size. 3 sizes = half, then 75 %, then full (best with 8 steps). "
-                               "Needs euler or unipc2_bh2_logsnr, magi2_shifted and Wan2.2_VAE.pth. For your own sizes use the Grow node.",
+                               "Needs euler or UniPC2 BH2, magi2_shifted and Wan2.2_VAE.pth. For your own sizes use the Grow node.",
                 }),
                 "show_simulations": ("BOOLEAN", {
                     "default": False, "advanced": True,
@@ -1265,7 +1266,7 @@ class MAGI2Sampler:
         positive: dict,
         latent_image: dict,
         seed: int = 42,
-        steps: int = 16,
+        steps: int = 8,
         sampler_name: str = "euler",
         scheduler: str = "magi2_shifted",
         speed_mode: str = "Exact",
@@ -1336,6 +1337,9 @@ class MAGI2Sampler:
         except ImportError:
             pass
 
+        step_times: list[float] = []
+        step_began: list[float | None] = [None]
+
         def _on_progress(cur: int, total: int, preview=None) -> None:
             if pbar is not None:
                 if preview is not None:
@@ -1343,11 +1347,18 @@ class MAGI2Sampler:
                 else:
                     pbar.update_absolute(cur, total)
             if emit and total > 0:
-                elapsed = time.time() - t0
-                rate = cur / elapsed if elapsed > 0.1 else 0.0
-                eta = (total - cur) / rate if rate > 0 else None
+                from .backend.times import remaining
+
+                now = time.time()
+                elapsed = now - t0
                 step_num = min(int(steps), max(1, (cur - 1) // 40 + 1))
                 layer_num = ((max(1, cur) - 1) % 40) + 1
+                if cur <= 1 or step_began[0] is None:  # what comes before the first layer is not part of a step
+                    step_began[0] = now
+                while cur >= 40 * (len(step_times) + 1):
+                    step_times.append(now - step_began[0])
+                    step_began[0] = now
+                eta = remaining(step_times, now - step_began[0], (cur % 40) / 40, int(steps))
                 v_cur, v_peak = gpu_vram_gb()
                 notify(
                     unique_id,
@@ -1359,6 +1370,7 @@ class MAGI2Sampler:
                     layer=layer_num,
                     elapsed_s=round(elapsed, 1),
                     eta_s=round(eta, 1) if eta is not None else None,
+                    eta_is_high=not step_times,
                     vram_cur_gb=v_cur,
                     vram_peak_gb=v_peak,
                 )

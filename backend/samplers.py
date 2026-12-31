@@ -13,6 +13,7 @@ from torch import Tensor
 
 MAGI2_SAMPLERS = [
     "unipc2_bh2_logsnr",
+    "unipc2_bh2_shifted",
     "euler",
     "euler_ancestral",
     "heun",

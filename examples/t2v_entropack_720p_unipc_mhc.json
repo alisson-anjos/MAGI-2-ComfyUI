@@ -5,7 +5,7 @@
     {
       "id": 8,
       "type": "Note",
-      "title": "Euler + mHC Cache | MAGI-2 0.2.11+",
+      "title": "UniPC2 + mHC Cache | MAGI-2 0.2.12+",
       "pos": [
         40,
         60
@@ -21,7 +21,7 @@
       "outputs": [],
       "properties": {},
       "widgets_values": [
-        "720p video with sound • 8 steps • No DMD LoRA\n\n1. Update MAGI-2-ComfyUI and restart ComfyUI. Install EntroPack and select your EntroPack model in Load Model.\n\n2. Keep euler with magi2_shifted. Leave SAMPLER and SIGMAS disconnected. Use one clip, Grow off and no LoRA.\n\n3. Run this workflow. At step 5 the cache reuses the 38 middle layers.\n\n4. For a comparison change only speed_mode to Exact and run the same seed. Check the paws and foreground snow. Motion and detail may change.\n\nIf memory is tight, try Exact. See docs/MHC_CACHE.md for the test results."
+        "720p video with sound • 8 steps • No DMD LoRA\n\n1. Update MAGI-2-ComfyUI and restart ComfyUI. Install EntroPack and select your EntroPack model in Load Model.\n\n2. Keep unipc2_bh2_logsnr with magi2_shifted. Leave SAMPLER and SIGMAS disconnected. Use one clip, Grow off and no LoRA.\n\n3. Run this workflow. At step 5 the cache reuses the 38 middle layers.\n\n4. For a comparison change only speed_mode to Exact and run the same seed. Check the paws and foreground snow. Motion and detail may change.\n\nIf memory is tight, try Exact. See docs/MHC_CACHE.md for the test results."
       ],
       "color": "#234",
       "bgcolor": "#345"
@@ -248,7 +248,7 @@
         42,
         "fixed",
         8,
-        "euler",
+        "unipc2_bh2_logsnr",
         "magi2_shifted",
         "mHC Cache (EntroPack, experimental)",
         true,
@@ -427,10 +427,10 @@
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "Euler or UniPC2: ghosting",
+      "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**UniPC2 can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps.\n\nThis workflow uses `euler` for that reason. More steps give more detail: with 16, the cache also reuses 5 steps instead of 1.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
+        "**Use 8 steps with `sampler_name` on `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`** (not `normal`).\n\nWith few steps, such as 4, LogSNR can cause ghosting: doubled or smeared arms, legs and bodies. For fewer than 8 steps use `unipc2_bh2_shifted`.\n\nMore steps give more detail: with 16, the cache also reuses 5 steps instead of 1.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
       ],
       "color": "#432",
       "bgcolor": "#653"

@@ -8,6 +8,16 @@ from contextlib import contextmanager
 import torch
 
 
+def copy_gb(tokens: int) -> float:
+    """GiB on the card for the copy of the state (24,576 numbers per token) and the small matrices."""
+    return tokens * (24576 * 2 + 64) / 2**30
+
+
+def fits(tokens: int, needed_gb: float, free_gb: float) -> bool:
+    """Whether a step that needs ``needed_gb`` has room for the copy as well."""
+    return needed_gb + copy_gb(tokens) <= free_gb
+
+
 class StreamCache:
     def __init__(self, steps):
         self.steps = steps
@@ -68,3 +78,18 @@ class StreamCache:
     def finish(self, step, output):
         self.transform(self.offset, output)
         self.anchor = step
+
+
+def check_settings(entropack: bool, native_sampler: bool, steps: int, clips: int, grow: bool, lora: bool, sampler: str) -> None:
+    """Say what to change when the cache cannot run. ``sampler`` is what is chosen now."""
+    wrong = [text for bad, text in (
+        (not entropack, "choose an EntroPack model in Load Model"),
+        (not native_sampler, "set sampler_name to unipc2_bh2_logsnr, unipc2_bh2_shifted or euler, scheduler to magi2_shifted, video_shift to 7 "
+                             f"and audio_shift to 3, with nothing connected to sampler and sigmas (now: {sampler})"),
+        (steps < 8, f"set steps to 8 or more (now: {steps})"),
+        (clips != 1, "make one clip at a time, with one prompt and batch_size 1"),
+        (grow, "set grow to Off"),
+        (lora, "remove or bypass the LoRA"),
+    ) if bad]
+    if wrong:
+        raise ValueError(f"mHC Cache cannot run with these settings. Please {'; '.join(wrong)}.")

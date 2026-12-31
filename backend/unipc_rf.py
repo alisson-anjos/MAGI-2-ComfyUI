@@ -4,6 +4,16 @@ import math
 import torch
 
 NAME = "unipc2_bh2_logsnr"
+SHIFTED = "unipc2_bh2_shifted"
+
+
+def shifted_pair(steps, video_shift, audio_shift, loras=None):
+    """Use exactly the two native Euler grids, including any delayed LoRA warmup."""
+    from .lora import schedule as lora_schedule
+    from .native.sampling import _shift
+
+    times = lora_schedule(loras, steps)
+    return _shift(times, float(video_shift)), _shift(times, float(audio_shift))
 
 
 def schedule(steps, shift):

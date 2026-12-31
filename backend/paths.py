@@ -185,7 +185,7 @@ def _is_asset(kind: str, child: Path) -> bool:
     """Return whether ``child`` looks like a MAGI-2 asset of ``kind``."""
     ok = False
     if kind == "model":
-        if child.is_file() and child.suffix.lower() == ".safetensors" and "magi" in child.name.lower():
+        if child.is_file() and child.suffix.lower() == ".safetensors" and _is_magi_name(child.name):
             ok = True
         elif child.is_dir() and (
             (child / "model.safetensors.index.json").is_file()

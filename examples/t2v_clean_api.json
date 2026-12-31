@@ -52,10 +52,10 @@
         0
       ],
       "seed": 42,
-      "steps": 16,
+      "steps": 8,
       "sampler_name": "unipc2_bh2_logsnr",
       "scheduler": "magi2_shifted",
-      "speed_mode": "Balanced (1.5x)",
+      "speed_mode": "Exact",
       "live_metrics": true,
       "top_k": 8,
       "video_shift": 7.0,
