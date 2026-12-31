@@ -39,6 +39,8 @@ python install_entropack.py
 
 *(What it installs: `numpy>=1.23`, `dahuffman>=0.4`, `cupy-cuda12x<14` for CUDA 12.x or `cupy-cuda13x>=14` for CUDA 13.x, and `entropack` with `--no-deps`. You do **not** need this for QTIP, W4A8 or Ternary. See [docs/ENTROPACK.md](docs/ENTROPACK.md).)*
 
+> **EntroPack 1.7b: generate at 720p or larger** (`1280×720`, or `720×1280` for portrait). Below that, this version shows many artifacts.
+
 The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SETUP_GUIDE.md).
 
 **3. Make a video.** Restart ComfyUI, drag [`t2v_clean.json`](examples/t2v_clean.json) onto it, write your prompt and press Run.

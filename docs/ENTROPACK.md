@@ -3,6 +3,9 @@
 > **Status: Live on `main` (GitHub & Hugging Face)**
 > All 5 tiers (`1.7b`, `2b`, `2.3b`, `3b`, `3.4b`; `5,392` tensors each) are published on [`Alissonerdx/MAGI-2-ComfyUI`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main) in **both sharded (`205/205` shards) and unified single-file `.safetensors`** formats. Real end-to-end video + stereo audio validation passed across RTX 3090, RTX 4090, and RTX 5090 (`640×352` through `1280×720`).
 
+> [!IMPORTANT]
+> **EntroPack 1.7b: generate at 720p or larger** (`1280×720`, or `720×1280` for portrait). Below that, this version shows many artifacts.
+
 ## What Is EntroPack? (Plain English)
 
 Think of **EntroPack** as **a smarter ZIP built specifically for your GPU**:
@@ -37,7 +40,7 @@ All tiers keep non-MoE weights (attention, `split`/`merge`, `shared_expert`, `mo
 | **`entropack_3b_sharded`** | `3.0 b` | **~188 GB** | `0.1538` | `0.98849` | `0.1427 / 0.99010` | **`7.53 ms`** | **`4.47× / 1.17×`** |
 | **`entropack_2.3b_sharded`** | `2.3 b` | **~148 GB** | `0.2593` | `0.96860` | `0.2475 / 0.97102` | **`6.07 ms`** | **`5.55× / 1.46×`** |
 | **`entropack_2b_sharded`** | `2.0 b` | **~131 GB** | `0.3242` | `0.95204` | `0.3155 / 0.95342` | **`5.34 ms`** | **`6.30× / 1.65×`** |
-| **`entropack_1.7b_sharded`** | `1.7 b` | **~113 GB** | *pending* | *pending* | *(~0.399 / 0.930 ref)* | *pending* | *pending* |
+| **`entropack_1.7b_sharded`** (720p or larger) | `1.7 b` | **~113 GB** | *pending* | *pending* | *(~0.399 / 0.930 ref)* | *pending* | *pending* |
 | *Bar: `TARGET_W4A8_gs64`* | `4.25 b` | *`255.5 GB`* | *`0.1134`* | *`0.99364`* | — | *`8.84 ms` (no dq!)* | *`3.81× / 1.00×`* |
 | *Ref: `qtip_2bit_sharded`* | `2.0 b` | *`137.3 GB`* | *`0.3709`* | *`0.93495`* | — | — | — |
 | *Ref: `RTN_Lloyd2bit_gs64`* | `2.25 b` | *`139.6 GB`* | *`0.4151`* | *`0.92394`* | — | — | — |
