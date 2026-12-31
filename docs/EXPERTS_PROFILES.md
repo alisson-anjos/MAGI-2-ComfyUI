@@ -15,13 +15,19 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
 
 ## Use a profile
 
-1. Get the anime profile. In the folder of this node, run:
+1. Get the profiles. In the folder of this node, run:
 
    ```
    python download_models.py --profiles
    ```
 
-   Or download it from [Hugging Face](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2-profiles) and put it in `ComfyUI/models/magi2-profiles`.
+   Or download them from [Hugging Face](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2-profiles) and put them in `ComfyUI/models/magi2-profiles`.
+
+   | File | Style |
+   | --- | --- |
+   | `anime.safetensors` | 2D anime with clean lines |
+   | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
+
 2. Open [`t2v_experts_profile.json`](../examples/t2v_experts_profile.json).
 3. Choose your EntroPack model in *Load Model*.
 4. Press **R**, choose the profile in **MAGI-2 · Use Experts Profile**, and queue.
