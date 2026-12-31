@@ -66,7 +66,7 @@ Side by side, with these numbers below the picture: [neon sign (128 GB)](https:/
 
 ### Two seeds in one pass on an RTX 4090
 
-[Open the ComfyUI workflow](../examples/t2v_entropack_batch2.json) or use the [API example](../examples/t2v_entropack_batch2_api.json). Both use automatic cache settings by default. Select the installed EntroPack 2b checkpoint and DMD2 g0042 LoRA. Keep both Save Video nodes enabled. The two Decode nodes select clips 0 and 1 from one sampler output.
+[Open the ComfyUI workflow](../examples/t2v_entropack_batch2.json) or use the [API example](../examples/t2v_entropack_batch2_api.json). Both use automatic cache settings by default. Select the installed EntroPack 2b checkpoint. The measurements below used the DMD2 g0042 LoRA, which is bypassed in the workflow now. Keep both Save Video nodes enabled. The two Decode nodes select clips 0 and 1 from one sampler output.
 
 We measured the unified EntroPack 2b model on a Linux RTX 4090 with 44 GiB of RAM cache and 6 GiB of VRAM cache. The process used about 55–56 GiB of host RAM. Each run started a new process and generated a 640×352 rally scene at 12.5 fps, 41 frames, four Euler steps, Exact mode, default attention and top-k 8. The individual runs used seed 42. The batch added seed 43.
 

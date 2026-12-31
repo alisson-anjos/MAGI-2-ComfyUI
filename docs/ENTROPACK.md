@@ -281,8 +281,8 @@ python build_entropack_mix.py --strategy "Auto (Fit My RAM)" --output-dir /path/
 
 
 ### Ready-to-Use Workflows
-- [`examples/t2v_entropack_builder_6step.json`](../examples/t2v_entropack_builder_6step.json) — includes **`MAGI-2 · EntroPack Builder`** (safe `download_now=False` preview), **DMD2 v3 `g0042` (6 steps)**, **`Spark (30%)` + `Kitchen Attention` warmup**, and live **`show_simulations`**.
-- [`examples/t2v_entropack_720p_spark.json`](../examples/t2v_entropack_720p_spark.json) — **`1280×720 × 10s @ 12.5 fps`**, **`Spark (30%)` + `Kitchen Attention` warmup**, **6 steps**, ready for any downloaded EntroPack tier or mixed folder.
+- [`examples/t2v_entropack_builder_6step.json`](../examples/t2v_entropack_builder_6step.json) — includes **`MAGI-2 · EntroPack Builder`** (safe `download_now=False` preview), **8 steps** (the optional DMD2 LoRA is bypassed), **`Spark (30%)` + `Kitchen Attention` warmup**, and live **`show_simulations`**.
+- [`examples/t2v_entropack_720p_spark.json`](../examples/t2v_entropack_720p_spark.json) — **`1280×720 × 10s @ 12.5 fps`**, **`Spark (30%)` + `Kitchen Attention` warmup**, **8 steps**, ready for any downloaded EntroPack tier or mixed folder.
 
 ---
 

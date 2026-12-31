@@ -122,7 +122,7 @@
       ],
       "flags": {},
       "order": 4,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "name": "model",
@@ -498,11 +498,11 @@
       "type": "MarkdownNote",
       "pos": [
         1350,
-        -280
+        -370
       ],
       "size": [
         420,
-        270
+        360
       ],
       "flags": {},
       "order": 0,
@@ -512,7 +512,7 @@
       "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**Use 8 steps with `sampler_name` on `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`** (not `normal`).\n\nWith few steps, such as 4, LogSNR can cause ghosting: doubled or smeared arms, legs and bodies. For fewer than 8 steps use `unipc2_bh2_shifted`.\n\n`euler` with `magi2_shifted` works too.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
+        "**Use 8 steps with `sampler_name` on `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`** (not `normal`).\n\nWith few steps, such as 4, LogSNR can cause ghosting: doubled or smeared arms, legs and bodies. For fewer than 8 steps use `unipc2_bh2_shifted`.\n\n`euler` with `magi2_shifted` works too.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts.\n\n**The LoRA is optional.** The *Load LoRA* node is bypassed (purple). To use the LoRA, select the node and press Ctrl+B. The settings stay the same."
       ],
       "color": "#432",
       "bgcolor": "#653"
