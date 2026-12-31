@@ -14,6 +14,7 @@ direct path to ``model.safetensors.index.json``), routing every key to its backi
 from __future__ import annotations
 
 import ctypes
+import io
 import json
 import math
 import mmap
@@ -647,12 +648,11 @@ class _SingleSafetensors:
                 if n > 0:
                     mv[done : done + n] = chunk
             else:
-                with self._io_lock:
-                    os.lseek(self._fd, offset + done, os.SEEK_SET)
-                    chunk = os.read(self._fd, end - done)
-                n = len(chunk)
-                if n > 0:
-                    mv[done : done + n] = chunk
+                # Windows has no preadv. Fill the tensor without a temporary
+                # bytes object. The reader owns the shared file descriptor.
+                with self._io_lock, io.FileIO(self._fd, "rb", closefd=False) as raw:
+                    raw.seek(offset + done)
+                    n = raw.readinto(mv[done:end])
             if n <= 0:
                 raise RuntimeError(f"Unexpected EOF reading {self.path} at {offset + done}")
             done += n
