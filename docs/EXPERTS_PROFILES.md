@@ -2,6 +2,8 @@
 
 [Back to the README](../README.md)
 
+**In short: it finds which parts of the experts work more for each style, and turns them up.**
+
 An experts profile is a small file that pushes MAGI-2 toward a style, such as anime. The model stays as it is: nothing is trained, converted or removed. You need no style word in the prompt.
 
 <p align="center">
