@@ -258,3 +258,72 @@ def test_pruned_slabs_never_read_or_cached(tmp_path: Path, monkeypatch) -> None:
     assert f"{gu_p}.ep_slab_001" not in r._inflight
     assert f"{dn_p}.ep_slab_001" not in r._inflight
     r.close()
+
+
+def test_record_layer_experts_balances_video_audio_text_modalities(tmp_path: Path) -> None:
+    from backend.routing_embedding import compute_modality_expert_masses
+
+    # Extreme real-world imbalance: 115,200 video tokens vs 360 audio vs 439 text
+    # Use scaled equivalent counts (11520 vs 36 vs 44 = same 320:1 ratio) for fast CPU test
+    n_vid, n_aud, n_txt = 11520, 36, 44
+    total = n_vid + n_aud + n_txt
+    ids = np.zeros((total, 1, 1), dtype=np.int64)
+    ids[n_vid : n_vid + n_aud, 0, 0] = 1        # audio routes to expert 1
+    ids[n_vid + n_aud :, 0, 0] = 2              # text routes to expert 2
+    probs = np.ones((total, 1, 1), dtype=np.float32)
+
+    mod_masses = compute_modality_expert_masses(ids, probs, [n_vid, n_aud, n_txt], active_heads=[0])
+    assert set(mod_masses.keys()) == {"video", "audio", "text"}
+
+    emb_out = tmp_path / "balanced_modalities.safetensors"
+    ctx = RoutingContext(mode="record", embedding_path=emb_out, style_name="balanced", prompts=["p1"])
+    ctx.record_layer_experts(
+        2,
+        head_start=0,
+        active_heads=[0],
+        expert_masses_by_head=None,
+        num_slabs=64,
+        modality_masses_by_head=mod_masses,
+    )
+    saved = ctx.flush_recording(chunk_experts=64, per_expert_permuted=False)
+    assert saved is not None
+    bank = RoutingEmbeddingBank.load(saved)
+    scores = bank.expert_scores["balanced"][0, 0]
+    # All three modalities must have equal normalized importance (~1/3 each), NOT 99.3% video!
+    assert abs(float(scores[0]) - 1.0 / 3.0) < 1e-4
+    assert abs(float(scores[1]) - 1.0 / 3.0) < 1e-4
+    assert abs(float(scores[2]) - 1.0 / 3.0) < 1e-4
+    assert float(scores[3:].sum()) < 1e-6
+
+
+def test_prune_mask_rounds_down_and_reports_actual_for_chunk64(tmp_path: Path) -> None:
+    from backend.routing_embedding import actual_slab_prune_stats
+
+    # chunk_experts=64 -> 4 slabs/head. 0.375 * 4 = 1.5 MUST floor to 1/4 (25%), NOT round up to 2/4 (50%)!
+    n_pruned, n_tot, actual = actual_slab_prune_stats(0.375, chunk_experts=64, slab_aligned=True)
+    assert (n_pruned, n_tot) == (1, 4) and abs(actual - 0.25) < 1e-9
+
+    # 0.20 * 4 = 0.8 -> floors to 0/4 (0%)
+    n0, t0, a0 = actual_slab_prune_stats(0.20, chunk_experts=64, slab_aligned=True)
+    assert (n0, t0) == (0, 4) and a0 == 0.0
+
+    # Exact multiple 0.25 * 4 = 1.0 -> 1/4 (25%)
+    n1, t1, a1 = actual_slab_prune_stats(0.25, chunk_experts=64, slab_aligned=True)
+    assert (n1, t1) == (1, 4) and abs(a1 - 0.25) < 1e-9
+
+    scores = np.arange(256, dtype=np.float32).reshape(1, 1, 256).repeat(36, axis=0).repeat(16, axis=1)
+    keep, pruned_keys = build_router_prune_mask(scores, prune_ratio=0.375, chunk_experts=64, slab_aligned=True)
+    assert int(keep[0, 0].sum()) == 192  # 3 of 4 slabs kept (64 pruned, not 128!)
+    assert len(pruned_keys) == 36 * 16 * 1 * 2
+
+    # RoutingContext.bind_to_model exposes actual_prune_ratio & counts
+    ctx = RoutingContext(
+        mode="apply",
+        embedding_path=tmp_path / "dummy.safetensors",
+        expert_prior=scores,
+        prune_ratio=0.375,
+    )
+    ctx.bind_to_model(tmp_path, chunk_experts=64)
+    assert ctx.pruned_slabs_per_head == 1
+    assert ctx.total_slabs_per_head == 4
+    assert abs(ctx.actual_prune_ratio - 0.25) < 1e-9
