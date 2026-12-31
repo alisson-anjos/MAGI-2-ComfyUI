@@ -149,6 +149,41 @@ def test_the_panel_tells_the_card_from_the_disk() -> None:
     assert "60%" in seen[-1]["tip"] and len(seen[-1]["sims"]) == 3
 
 
+def test_live_metrics_payload_includes_hardware_and_model_summary() -> None:
+    from backend.entropack_telemetry import EntroPackTelemetry
+
+    seen: list[dict] = []
+    tel = EntroPackTelemetry(
+        enabled=True,
+        target_bpp=3.4,
+        model_name="entropack_perexpert_3.4b_sharded",
+        model_size_bytes=216_500_000_000,
+        ram_total_bytes=96 * 1024**3,
+        ram_available_bytes=73 * 1024**3,
+        vram_total_bytes=32 * 1024**3,
+        vram_cache_bytes=0,
+        ram_cache_bytes=54 * 1024**3,
+        compute_mode="INT8 (Fast)",
+        attention="Mamad Attention",
+        sampler_name="unipc2_bh2_logsnr",
+        speed_mode="Exact",
+        lora_summary="magi2_dmd2 (0.8)",
+        tokens=173_659,
+        sim_cb=seen.append,
+    )
+    tel.begin_step(1)
+    tel.end_step(132_200)
+    p = seen[-1]
+    assert p["model_name"] == "entropack_perexpert_3.4b_sharded"
+    assert p["model_size_gb"] == 216.5
+    assert p["ram_total_gb"] == 96.0
+    assert p["vram_total_gb"] == 32.0
+    assert p["ram_cache_gb"] == 54.0
+    assert p["compute_mode"] == "INT8 (Fast)"
+    assert p["lora_summary"] == "magi2_dmd2 (0.8)"
+    assert p["tokens"] == 173_659
+
+
 def test_step_stats_with_a_reader_that_reports_other_things() -> None:
     from types import SimpleNamespace
 

@@ -150,3 +150,141 @@ def test_the_lists_hold_only_what_fits(tmp_path, monkeypatch):
     assert R.where("adapters.pt") == str(loras / "adapters.pt")
     (loras / R.DEFAULT_ADAPTER).touch()
     assert R.DEFAULT_ADAPTER in R.choices(True) and R.DEFAULT_ADAPTER not in R.choices(False)
+
+
+def test_resolve_size_and_fit_box():
+    assert R.resolve_size(896, 512, "Trained size (about 2.1x)") == (1920, 1088)
+    assert R.resolve_size(1280, 720, "Exactly 2x") == (2560, 1440)
+    assert R.resolve_size(1280, 720, "Same size (2x FPS only)") == (1280, 720)
+    assert R.resolve_size(896, 512, "2560 x 1440") == (2560, 1440)
+    assert R.resolve_size(512, 896, "2560 x 1440") == (1440, 2560)
+    assert R.resolve_size(1280, 544, "2560 x 1440") == (2560, 1088)
+    assert R.resolve_size(1280, 720, "3840 x 2160") == (3840, 2160)
+    assert R.resolve_size(720, 1280, "3840 x 2160") == (2160, 3840)
+
+
+def test_blend_shares_partition_of_unity():
+    for total, count, overlap, edge in ((160, 2, 16, 4), (240, 4, 16, 4), (192, 3, 16, 0)):
+        spans = R.split_side(total, count, block=4, overlap=overlap)
+        assert len(spans) >= 2
+        shares = R.blend_shares(spans, edge=edge)
+        acc = torch.zeros(total)
+        for (a, b), w in zip(spans, shares):
+            assert w.shape == (b - a,)
+            acc[a:b] += w
+        assert torch.allclose(acc, torch.ones(total), atol=1e-6), (spans, acc)
+
+
+def test_plan_cuts_and_execution_ways():
+    # 1088p (5s) fits on a 32 GB GPU without tiling
+    t_s, h_s, w_s = R.plan_cuts(33, 68, 120, free_vram=28e9, free_ram=60e9)
+    assert t_s == [(0, 33)] and h_s == [(0, 68)] and w_s == [(0, 120)]
+
+    # 4K (5s) with tight RAM auto-splits spatially
+    t_s, h_s, w_s = R.plan_cuts(33, 135, 240, free_vram=10e9, free_ram=16e9)
+    assert len(h_s) * len(w_s) > 1
+
+    # Explicit picture_parts=4 on 1440p splits into at least 4 spatial tiles
+    t_s, h_s, w_s = R.plan_cuts(33, 90, 160, free_vram=28e9, free_ram=60e9, picture_parts=4)
+    assert len(h_s) * len(w_s) >= 4
+
+    # Explicit picture_parts=1 keeps frame whole
+    t_s, h_s, w_s = R.plan_cuts(33, 135, 240, free_vram=10e9, free_ram=16e9, picture_parts=1)
+    assert h_s == [(0, 135)] and w_s == [(0, 240)]
+
+    # Low VRAM on >1088p plane exposes row-streamed KV fallback
+    ways = R.execution_ways(33 * 90 * 160, 90 * 160, free_vram=8e9, row_width=160)
+    assert any(kv == "rows" for _, kv, _, _ in ways)
+
+
+def test_work_engine_matches_flat_predict_across_memory_modes():
+    g = torch.Generator().manual_seed(11)
+    r = lambda *s: torch.randn(*s, generator=g) / s[-1] ** 0.5
+    ends = {
+        "pre_adapter.video_embedder.weight": r(4096, 48),
+        "pre_adapter.video_embedder.bias": r(4096),
+        "pre_adapter.text_embedder.weight": r(4096, 5120),
+        "pre_adapter.text_embedder.bias": r(4096),
+        "post_adapter.final_norm_video.weight": r(4096),
+        "post_adapter.final_linear_video.weight": r(48, 4096),
+    }
+    w0, w2 = weights(0), weights(2)
+    get_layer = lambda i: w0 if i in R.MIXED else w2
+    latent = torch.randn(1, 48, 5, 9, 10, generator=g)   # uneven edges on purpose
+    text = torch.randn(6, 5120, generator=g)
+
+    ref = R.predict(latent, text, ends, get_layer, dtype=torch.float32)
+    outputs = []
+    for way in (
+        ("card", "card", 8, 4096),
+        ("cpu", "card", 4, 128),
+        ("cpu", "cpu", 2, 64),
+        ("cpu", "rows", 2, 64),
+    ):
+        got = R.predict_tile(latent, text, ends, get_layer, device="cpu", way=way)
+        rel = float((got - ref).norm() / ref.norm())
+        assert rel < 0.01, (way, rel)  # 30 BF16 layers with different key ordering match to <1%
+        outputs.append(got)
+    # All four memory modes must produce identical outputs to each other.
+    for other in outputs[1:]:
+        assert torch.allclose(outputs[0], other, atol=1e-5, rtol=1e-5)
+
+
+def test_refine_tiled_and_flexible_fps(monkeypatch):
+    g = torch.Generator().manual_seed(19)
+    r = lambda *s: torch.randn(*s, generator=g) / s[-1] ** 0.5
+    ends = {
+        "pre_adapter.video_embedder.weight": r(4096, 48),
+        "pre_adapter.video_embedder.bias": r(4096),
+        "pre_adapter.text_embedder.weight": r(4096, 5120),
+        "pre_adapter.text_embedder.bias": r(4096),
+        "post_adapter.final_norm_video.weight": r(4096),
+        "post_adapter.final_linear_video.weight": r(48, 4096),
+    }
+    w0, w2 = weights(0), weights(2)
+    layers = [w0 if i in R.MIXED else w2 for i in range(R.LAYERS)]
+    clip = torch.randn(48, 3, 4, 6, generator=g)
+
+    # Verify non-12.5fps input doubles cleanly (25 -> 50 fps) and progress callback fires
+    calls = []
+    out = R.refine(
+        {"video_lat": clip, "video_lats": [clip], "audio_lat": "kept", "fps": 25.0},
+        [torch.randn(4, 5120, generator=g)],
+        (layers, ends),
+        96,
+        64,
+        123,
+        device="cpu",
+        progress=lambda d, tot: calls.append((d, tot)),
+    )
+    assert out["fps"] == 50.0 and out["video_lat"].shape == (48, 5, 4, 6)
+    assert calls[-1] == (R.LAYERS, R.LAYERS)
+
+    # Verify spatial tiling path (with smaller overlap for fast CPU test) and OOM auto-split recovery
+    monkeypatch.setattr(R, "SIDE_OVERLAP", 4)
+    monkeypatch.setattr(R, "SIDE_EDGE", 1)
+    seen_places = []
+    orig_predict_tile = R.predict_tile
+
+    def spy_predict_tile(tile, words, e, layer_fn, device="cuda", way=None, tick=None, place=None):
+        seen_places.append((tile.shape[-2:], place))
+        if tile.shape[-1] == 12:
+            raise torch.OutOfMemoryError("simulated OOM on whole frame")
+        return orig_predict_tile(tile, words, e, layer_fn, device=device, way=way, tick=tick, place=place)
+
+    monkeypatch.setattr(R, "predict_tile", spy_predict_tile)
+    clip_big = torch.randn(48, 2, 12, 12, generator=g)
+    out2 = R.refine(
+        {"video_lat": clip_big, "video_lats": [clip_big], "audio_lat": "kept", "fps": 12.5},
+        [torch.randn(3, 5120, generator=g)],
+        (layers, ends),
+        192,
+        192,
+        7,
+        device="cpu",
+        picture_parts=1,
+    )
+    assert out2["video_lat"].shape == (48, 3, 12, 12) and out2["video_lat"].isfinite().all()
+    # Whole-frame attempts exhausted all memory ways, then auto-split into 2 overlapping spatial tiles
+    tiled_places = [p for shape, p in seen_places if shape != (12, 12)]
+    assert len(tiled_places) == 2 and tiled_places[0] != tiled_places[1]

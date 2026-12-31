@@ -134,7 +134,10 @@
       "size": "Trained size (about 2.1x)",
       "seed": 0,
       "noise": 220,
-      "text": "Plain prompt"
+      "text": "Plain prompt",
+      "enabled": true,
+      "seconds_at_once": 0.0,
+      "picture_parts": 0
     }
   }
 }

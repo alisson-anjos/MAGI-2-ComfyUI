@@ -43,7 +43,7 @@ All of these are off until you turn them on. They are new, so compare them with 
 
 | Option | What it does |
 | --- | --- |
-| *Refiner* node | Goes between *Sampler* and *Decode*. Makes a finished 12.5 fps clip about twice as large and 25 fps, in one step. The sound stays the same. See below |
+| *Refiner* node | Goes between *Sampler* and *Decode*. Doubles FPS (`12.5 → 25` or `25 → 50`) and scales up (`~2.1x`, `2x`, `1440p`, `4K`, or `Same size`) in one step, with automatic RAM offload and overlapping spatial/temporal tiling. The sound stays the same. See below |
 | *Sampler*, `grow` | The video starts small, where the scene is decided, and grows to its full size. For large or long videos. *Grow: Own Sizes* sets the sizes and steps by hand |
 | *Sampler*, `attention_backend`: `Similar` | The first half of the steps reads everything. After that, every part reads the most similar parts exactly and the rest in short form |
 | *Long Video* node | Goes between *Empty Latent* and *Sampler*. Every part looks at the seconds around it, not at the whole video. Things that leave the picture can come back different |
@@ -69,4 +69,11 @@ Take INT8 unless you want the original precision. On the same clip and seed the 
 
 A 5 s clip of 896x512 becomes 1920x1088. On an RTX 5090 that took 33 s with BF16, plus 32 s to load the weights, with 10.6 GiB of VRAM. With INT8 it took 39 s, plus 12 s to load, with 10.1 GiB.
 
-Start from 896x512 if you can: faces change more when the clip is smaller. The clip must be made at 12.5 fps.
+**Sizes, FPS, and tiling:**
+
+- `size`: choose `Trained size (about 2.1x)` (`896x512 → 1920x1088`, the native sweet spot), `Exactly 2x` (`1280x720 → 2560x1440`), `Same size (2x FPS only)` (keeps resolution and only doubles FPS), `2560 x 1440`, or `3840 x 2160` (orientation-preserving).
+- **Flexible FPS:** works with `12.5 fps → 25 fps` (native) as well as `25 fps → 50 fps`.
+- **Automatic memory management & tiling (advanced):** when a clip does not fit whole in VRAM (such as `1440p`, `4K`, long clips, or 8–16 GB GPUs), tokens and KV automatically offload to host RAM / row-streamed KV, and `seconds_at_once` (temporal chunks) + `picture_parts` (overlapping spatial tiles with feathered seams) split the work automatically — with OOM auto-split recovery if memory still runs out.
+- **Character faces / iteration:** lower `noise` from `220` down to `100–140` to stay closer to character references, or toggle `enabled` off to bypass the refiner while iterating on prompts. If you refine `1280x720 → 2560x1440 @ 25 fps` and want `1080p`, connect a standard ComfyUI `ImageScale` (Lanczos) after *Decode*.
+
+Start from 896x512 @ 12.5 fps when targeting 1080p directly: base sampling is ~2x faster and hits the refiner's native `1920x1088 @ 25 fps` target in one pass.

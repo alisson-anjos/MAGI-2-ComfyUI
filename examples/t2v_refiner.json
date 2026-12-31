@@ -394,7 +394,10 @@
         0,
         "fixed",
         220,
-        "Plain prompt"
+        "Plain prompt",
+        true,
+        0.0,
+        0
       ]
     },
     {

@@ -1366,18 +1366,35 @@ class EntroPackMagi2Wrapper:
         from .entropack_telemetry import EntroPackTelemetry
 
         est_moe_bytes = int(self.reader.meta.get("total_comp_bytes", 0))
+        model_disk_bytes = 0
+        try:
+            mp = Path(model_dir)
+            if mp.is_file():
+                model_disk_bytes = mp.stat().st_size
+            elif mp.is_dir():
+                model_disk_bytes = sum(f.stat().st_size for f in mp.glob("*.safetensors"))
+        except OSError:
+            pass
+        ram_total_b = int(round(advisor._detect_ram()[0] * (1024**3)))
         self.telemetry = EntroPackTelemetry(
             enabled=self.show_simulations,
             target_bpp=self.reader.target_bpp,
             total_steps=self.total_steps,
             total_layers=len(self.model.block.layers),
             moe_total_bytes=est_moe_bytes,
+            model_name=Path(model_dir).name,
+            model_size_bytes=model_disk_bytes or est_moe_bytes,
+            ram_total_bytes=ram_total_b,
             ram_available_bytes=self.hw.ram_available_bytes,
+            vram_total_bytes=self.hw.vram_total_bytes,
             vram_free_bytes=self.hw.vram_free_bytes,
+            vram_cache_bytes=self.vram_cache_bytes,
+            ram_cache_bytes=self.ram_cache_bytes,
             supports_int8_tc=self.hw.supports_int8_tc,
             supports_fp8_tc=self.hw.supports_fp8_tc,
             ping_pong_enabled=self.reader.enable_ping_pong,
             device_name=self.hw.device_name,
+            compute_mode=compute_str,
             sim_cb=sim_cb,
         )
         self._step_t0: float = 0.0
@@ -1648,12 +1665,16 @@ class EntroPackMagi2Wrapper:
     def set_vram_cache_gb(self, gb: float) -> None:
         self.vram_cache_bytes = int(max(0.0, gb) * (1024**3))
         self.reader.vram_cache_bytes = self.vram_cache_bytes
+        if hasattr(self, "telemetry"):
+            self.telemetry.vram_cache_bytes = self.vram_cache_bytes
         if self.vram_cache_bytes == 0:
             self.reader.clear_vram_cache()
 
     def free_card(self) -> None:
         self.vram_cache_bytes = 0
         self.reader.vram_cache_bytes = 0
+        if hasattr(self, "telemetry"):
+            self.telemetry.vram_cache_bytes = 0
         self.reader.clear_vram_cache()
         if self.device.type == "cuda":
             torch.cuda.empty_cache()
@@ -1664,6 +1685,8 @@ class EntroPackMagi2Wrapper:
         # Long-video planning runs after restore but before prefetch starts.
         # Lowering the limit alone would leave the old pinned slabs resident.
         self.reader.ram_cache_bytes = self.ram_cache_bytes
+        if hasattr(self, "telemetry"):
+            self.telemetry.ram_cache_bytes = self.ram_cache_bytes
         while self.reader._ram_used > self.ram_cache_bytes and self.reader._ram_cache:
             _, slab = self.reader._ram_cache.popitem()
             self.reader._ram_used -= slab.numel() * slab.element_size()

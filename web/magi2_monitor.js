@@ -162,12 +162,51 @@ function createPanel(node) {
         if (!d) return;
         const plan = readPlan(node);
         const latest = d.latest || {};
+        const hwParts = [];
+        if (d.vram_total_gb > 0) hwParts.push(`${Math.round(d.vram_total_gb)} GB VRAM`);
+        if (d.ram_total_gb > 0) hwParts.push(`${Math.round(d.ram_total_gb)} GB RAM`);
+        const hwSuffix = hwParts.length ? ` (${hwParts.join(", ")})` : "";
+
+        const modelParts = [];
+        const mName = d.model_name || plan.modelName || "";
+        const mDetail = [];
+        if (d.model_size_gb > 0) mDetail.push(`${Number(d.model_size_gb).toFixed(1)} GB`);
+        if (d.target_bpp) mDetail.push(`${d.target_bpp}b`);
+        if (mName || mDetail.length) {
+            modelParts.push(`Model: ${mName || "MAGI-2"}${mDetail.length ? ` (${mDetail.join(", ")})` : ""}`);
+        }
+        if (d.compute_mode) modelParts.push(`Compute: ${d.compute_mode}`);
+        if (d.attention) modelParts.push(`Attention: ${d.attention}`);
+        if (d.lora_summary) modelParts.push(`LoRA: ${d.lora_summary}`);
+        if (d.profile_summary) modelParts.push(`Profile: ${d.profile_summary}`);
+        if (d.grow_summary) modelParts.push(`Grow: ${d.grow_summary}`);
+
+        const tokStr = d.tokens > 0 ? ` (${(d.tokens / 1000).toFixed(1)}k tokens)` : "";
+        const runExtras = [];
+        if (d.sampler_name) runExtras.push(d.sampler_name);
+        if (d.speed_mode || plan.speedMode) runExtras.push(d.speed_mode || plan.speedMode);
+
         const lines = [
-            `MAGI-2 Live Metrics (${d.backend_label || "MAGI-2"}) — ${d.device_name || "GPU"}`,
-            `Run: ${plan.width}x${plan.height}, ${plan.seconds}s @ ${plan.fps}fps, ${d.total_steps || plan.steps} steps, ${d.target_bpp}b`,
+            `MAGI-2 Live Metrics (${d.backend_label || "MAGI-2"}) — ${d.device_name || "GPU"}${hwSuffix}`,
+        ];
+        if (modelParts.length) lines.push(modelParts.join(" | "));
+        lines.push(
+            `Run: ${plan.width}x${plan.height}, ${plan.seconds}s @ ${plan.fps}fps${tokStr}, ${d.total_steps || plan.steps} steps${runExtras.length ? `, ${runExtras.join(", ")}` : ""}`,
             `Step ${latest.step_idx || 1}: ${(latest.total_ms / 1000 || 0).toFixed(1)}s${(d.steps || []).length ? ` (finished: ${d.steps.map((s) => `${(s.total_ms / 1000).toFixed(0)}s`).join(", ")})` : ""}`,
             state.phase === "done" ? `Time: ${fmtSec(state.elapsed_s)}` : `Time: ${fmtSec(state.elapsed_s)} so far, ${etaText()}`,
-        ];
+        );
+
+        const memParts = [];
+        if (d.peak_vram_gb > 0) {
+            memParts.push(`Peak VRAM ${Number(d.peak_vram_gb).toFixed(1)}${d.vram_total_gb > 0 ? ` / ${Number(d.vram_total_gb).toFixed(1)}` : ""} GB`);
+        }
+        if (d.has_breakdown !== false && (d.vram_cache_gb > 0 || d.ram_cache_gb > 0)) {
+            memParts.push(`Cache: ${Number(d.vram_cache_gb || 0).toFixed(1)} GB VRAM, ${Number(d.ram_cache_gb || 0).toFixed(1)} GB RAM`);
+        } else if (d.ram_avail_gb > 0) {
+            memParts.push(`Free RAM: ${Number(d.ram_avail_gb).toFixed(1)} GB`);
+        }
+        if (memParts.length) lines.push(`Memory: ${memParts.join(" | ")}`);
+
         if (d.has_breakdown !== false) {
             lines.push(`Disk: ${(Number(d.ssd_mb_s || 0) / 1000).toFixed(1)} GB/s on average, the card waited ${waitedPct(latest)}% of the step | Experts from the card: ${latest.vram_hits || 0}, RAM: ${latest.ram_hits || 0}, disk: ${latest.ssd_reads || 0}`);
         }

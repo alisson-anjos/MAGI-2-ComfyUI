@@ -74,8 +74,15 @@ class EntroPackTelemetry:
     total_steps: int = 8
     total_layers: int = 40
     moe_total_bytes: int = 0
+    model_name: str = ""
+    model_size_bytes: int = 0
+    ram_total_bytes: int = 0
     ram_available_bytes: int = 0
+    vram_total_bytes: int = 0
     vram_free_bytes: int = 0
+    vram_cache_bytes: int = 0
+    ram_cache_bytes: int = 0
+    peak_vram_bytes: int = 0
     supports_int8_tc: bool = False
     supports_fp8_tc: bool = False
     ping_pong_enabled: bool = True
@@ -83,6 +90,12 @@ class EntroPackTelemetry:
     backend_label: str = "ENTROPACK"
     has_breakdown: bool = True
     attention: str = ""
+    compute_mode: str = ""
+    sampler_name: str = ""
+    speed_mode: str = ""
+    lora_summary: str = ""
+    profile_summary: str = ""
+    grow_summary: str = ""
     tokens: int = 0
     min_emit_interval_s: float = 0.1
     sim_cb: Any = None
@@ -226,6 +239,16 @@ class EntroPackTelemetry:
         if snap is not None and snap.total_ms > 1.0:
             ssd_mb_s = snap.ssd_bytes / 1e6 / (snap.total_ms / 1000.0)  # average of the step
         tip = self.tip(snap) if snap is not None else ""
+        peak_vram_gb = round(self.peak_vram_bytes / (1024**3), 2) if self.peak_vram_bytes > 0 else 0.0
+        try:
+            from .monitor import gpu_vram_gb
+
+            _, live_peak = gpu_vram_gb()
+            if live_peak is not None and live_peak > peak_vram_gb:
+                peak_vram_gb = round(float(live_peak), 2)
+        except Exception:
+            pass
+        size_b = self.model_size_bytes or self.moe_total_bytes
         return {
             "phase": phase,
             "backend_label": self.backend_label,
@@ -236,13 +259,28 @@ class EntroPackTelemetry:
             "total_layers": self.total_layers,
             "device_name": self.device_name,
             "target_bpp": self.target_bpp,
+            "model_name": self.model_name,
+            "model_size_gb": round(size_b / 1e9, 1) if size_b > 0 else 0.0,
             "ping_pong": self.ping_pong_enabled,
             "supports_int8_tc": self.supports_int8_tc,
             "supports_fp8_tc": self.supports_fp8_tc,
             "ssd_mb_s": round(ssd_mb_s, 1),
             "moe_total_gb": round(self.moe_total_bytes / (1024**3), 1),
+            "ram_total_gb": round(self.ram_total_bytes / (1024**3), 1) if self.ram_total_bytes > 0 else 0.0,
             "ram_avail_gb": round(self.ram_available_bytes / (1024**3), 1),
+            "vram_total_gb": round(self.vram_total_bytes / (1024**3), 1) if self.vram_total_bytes > 0 else 0.0,
             "vram_free_gb": round(self.vram_free_bytes / (1024**3), 1),
+            "vram_cache_gb": round(self.vram_cache_bytes / (1024**3), 1),
+            "ram_cache_gb": round(self.ram_cache_bytes / (1024**3), 1),
+            "peak_vram_gb": peak_vram_gb,
+            "attention": self.attention,
+            "compute_mode": self.compute_mode,
+            "sampler_name": self.sampler_name,
+            "speed_mode": self.speed_mode,
+            "lora_summary": self.lora_summary,
+            "profile_summary": self.profile_summary,
+            "grow_summary": self.grow_summary,
+            "tokens": int(self.tokens),
             "tip": tip,
             "latest": asdict(snap) if snap is not None else None,
             "layers": [asdict(x) for x in self.layers[-40:]],

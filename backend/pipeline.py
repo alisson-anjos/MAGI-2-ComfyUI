@@ -1293,20 +1293,16 @@ def sample_latents(
         import time as _time
         from .entropack_telemetry import EntroPackTelemetry
 
-        _ram_avail = 0
-        try:
-            with open("/proc/meminfo", "r", encoding="utf-8") as _mf:
-                for _ln in _mf:
-                    if _ln.startswith("MemAvailable:"):
-                        _ram_avail = int(_ln.split()[1]) * 1024
-                        break
-        except OSError:
-            pass
+        from . import advisor as _advisor
+        _ram_tot_gb, _ram_avail_gb = _advisor._detect_ram()
+        _ram_tot = int(round(_ram_tot_gb * (1024**3)))
+        _ram_avail = int(round(_ram_avail_gb * (1024**3)))
         _v_free = 0
+        _v_tot = 0
         _cc_i8 = False
         _dev_name = "GPU"
         if device.type == "cuda" and torch.cuda.is_available():
-            _v_free = int(torch.cuda.mem_get_info(device)[0])
+            _v_free, _v_tot = (int(x) for x in torch.cuda.mem_get_info(device))
             _p = torch.cuda.get_device_properties(device)
             _dev_name = _p.name
             _cc_i8 = (int(_p.major), int(_p.minor)) >= (8, 0)
@@ -1326,7 +1322,11 @@ def sample_latents(
             total_steps=eff_steps,
             total_layers=total_layers,
             moe_total_bytes=_est_b,
+            model_name=Path(model_path).name,
+            model_size_bytes=_est_b,
+            ram_total_bytes=_ram_tot,
             ram_available_bytes=_ram_avail,
+            vram_total_bytes=_v_tot,
             vram_free_bytes=_v_free,
             supports_int8_tc=_cc_i8,
             ping_pong_enabled=True,
@@ -1555,9 +1555,33 @@ def sample_latents(
     seq_lens = [s.valid for s in seqs_unique]
     tok_desc = str(seq_lens[0]) if len(set(seq_lens)) == 1 else f"{min(seq_lens)}-{max(seq_lens)} (var)"
     print(f"[MAGI2-W4A8] Denoising {tok_desc} tokens (batch={batch_n}, prompts={len(seqs_unique)}) ...", flush=True)
+    _tel_obj = wrapper.telemetry if _is_ep else _sim_tel
     if _is_ep:
         wrapper.reader.long_video = max(seq_lens) > 60000
-        wrapper.telemetry.attention, wrapper.telemetry.tokens = str(attention_backend), int(max(seq_lens))
+    if _tel_obj is not None:
+        _attn_str = str(attention_backend)
+        if _attn_str == "Spark":
+            _attn_str = f"Spark {float(spark_keep_percent):g}% ({spark_warmup})"
+        elif _attn_str == "Similar":
+            _attn_str = f"Similar {float(spark_keep_percent):g}%"
+        _lora_str = ", ".join(
+            f"{Path(item['path']).stem} ({float(item.get('strength', 1.0)):g})"
+            for item in (loras or [])
+            if isinstance(item, dict) and item.get("path") and float(item.get("strength", 1.0)) != 0.0
+        )
+        _prof_str = (
+            f"{Path(profile.path).stem if getattr(profile, 'path', None) else 'profile'} ({float(profile.strength):g})"
+            if profile is not None
+            else ""
+        )
+        _grow_str = f"{len(small_steps) + 1} sizes" if small_steps else ""
+        _tel_obj.attention = _attn_str
+        _tel_obj.tokens = int(max(seq_lens))
+        _tel_obj.sampler_name = str(sampler_name)
+        _tel_obj.speed_mode = "Exact" if cache_mode == "Off (Exact)" else str(cache_mode)
+        _tel_obj.lora_summary = _lora_str
+        _tel_obj.profile_summary = _prof_str
+        _tel_obj.grow_summary = _grow_str
     auto = swap.vram_preset != "Manual"
     if local_seconds is not None:
         if batch_n > 1 or cache_mode != "Off (Exact)" or device.type != "cuda":
@@ -1620,7 +1644,11 @@ def sample_latents(
         if _is_ep:  # EntroPack unpacks 64 whole experts at a time, two parts under way
             base_vram = (long_video.needed_gb(tokens) + (state_gb if on_card else 0.0)) if in_ram else memory_needed(tokens)
             prof_extra = 1.0 if profile is not None else 0.0
-            fitting = max(0.0, min(fitting, float(int(free_gb - base_vram - 5.5 - prof_extra - (2.0 if on_card else 0.0)))))
+            # Leave extra headroom for cudaMallocAsync pool fragmentation and variable-size per-expert slabs.
+            ep_margin = 7.5 + prof_extra + (3.0 if on_card else 0.0)
+            fitting = max(0.0, min(fitting, float(int(free_gb - base_vram - ep_margin))))
+            if in_ram and fitting < 4.0:
+                fitting = 0.0  # <4 GiB cache on a ~200 GB model saves <2% I/O while risking Step-2 OOM/trimming
         needed = long_video.needed_gb(tokens) if in_ram else memory_needed(tokens, batch_n)
         if needed > free_gb:
             print(
