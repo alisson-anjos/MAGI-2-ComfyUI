@@ -1968,7 +1968,7 @@ class MAGI2UseExpertsProfile:
                 }),
                 "strength": ("FLOAT", {
                     "default": 1.0, "min": -2.0, "max": 2.0, "step": 0.05,
-                    "tooltip": "How hard it pushes toward the style. 1 = normal, 0.5 = lighter, 1.5 to 2 = stronger. 0 = off, exactly the model without a profile. Below 0 = away from the style. If the picture looks strange, lower it.",
+                    "tooltip": "How hard it pushes toward the style. 1 = normal, 0.5 = lighter, 1.4 = the strongest: above it almost nothing changes. 0 = off, exactly the model without a profile. Below 0 = away from the style. If the picture looks strange, lower it.",
                 }),
             },
             "optional": {

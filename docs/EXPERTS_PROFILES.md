@@ -30,7 +30,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
    | `anime.safetensors` | 2D anime with clean lines |
    | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
-   > **Update to 0.2.21 or newer.** Before it, `realism` at `strength` 1 could smear feathers, rock and clouds. In our 15 second test the new version removed the stains and brought the detail back; fine detail such as feathers can still be a little softer than without a profile. For the cleanest texture set `last_step` to 4 of 8 steps, or leave `realism` off if your prompt already asks for a realistic look.
+   > **Update to 0.2.25 or newer.** Older versions could smear feathers, rock and clouds with `realism` (before 0.2.21) or made styles too weak (0.2.21 to 0.2.24). Now the experts may share the work in another way while every point of the picture keeps its total. In our four short scenes `anime` at `strength` 1 is strong again. Long realistic scenes are still being tested with this version; fine detail can be a little softer than without a profile. For the cleanest texture set `last_step` to 4 of 8 steps, or leave `realism` off if your prompt already asks for a realistic look.
 
 2. Open [`t2v_experts_profile.json`](../examples/t2v_experts_profile.json).
 3. Choose your model in *Load Model*.
@@ -43,7 +43,7 @@ In your own workflow, put **Use Experts Profile** between *Load Model* and *Samp
 | `0` | Off. The video is made as if the node were not there |
 | `0.5` | A lighter push |
 | `1` | Normal. Start here |
-| `1.5` to `2` | Stronger, with more contrast |
+| `1.4` | The strongest. Above it almost nothing changes |
 | below `0` | Away from the style |
 
 ### Only in the first steps
@@ -155,7 +155,7 @@ MAGI-2 has 147,456 *experts*, small networks that each know something. Every exp
 
 **Using a profile**
 
-The neurons with a high level get more strength and those with a low level get less. Every point of the picture keeps the total energy it had, so it does not get too strong or too weak, also in scenes unlike the ones of the profile. Only the picture is changed, not the sound or the text.
+The neurons with a high level get more strength and those with a low level get less. The experts of a point may share the work in another way, which carries about half of a style, but every point of the picture keeps the total energy it had, so it does not get too strong or too weak, also in scenes unlike the ones of the profile. Only the picture is changed, not the sound or the text.
 
 Think of a choir: you do not send anybody home, you ask some singers to sing louder and others softer.
 
@@ -188,6 +188,6 @@ Giving some neurons more strength to steer a model is a known idea from language
 | --- | --- |
 | The profile is not in the list | Check that it is in `ComfyUI/models/magi2-profiles`, then press **R** |
 | *Experts profiles do not work with the Ternary models* | Choose an EntroPack, QTIP or W4A8 model in *Load Model* |
-| The style is too weak | Raise `strength` to 1.5, or make the profile with more and different scenes |
+| The style is too weak | Raise `strength` to 1.3 (above about 1.4 nothing more happens), or make the profile with more and different scenes |
 | The picture looks strange | Lower `strength` to 0.5 |
 | Red nodes | Update the nodes and restart ComfyUI |
