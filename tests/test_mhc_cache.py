@@ -92,3 +92,14 @@ def test_native_mhc_composition():
 def test_eight_steps_reuse_only_the_fifth():
     cache = StreamCache(8)
     assert [s + 1 for s in range(8) if cache.scheduled(s)] == [5]
+
+
+def test_the_error_names_only_what_has_to_change():
+    from backend.mhc_cache import check_settings
+
+    check_settings(True, True, 8, 1, False, False, "euler, magi2_shifted")
+    with pytest.raises(ValueError) as error:
+        check_settings(True, False, 8, 1, False, True, "uni_pc_bh2, magi2_shifted")
+    text = str(error.value)
+    assert "unipc2_bh2_logsnr" in text and "now: uni_pc_bh2" in text and "LoRA" in text
+    assert "steps to 8" not in text and "EntroPack" not in text and "grow" not in text

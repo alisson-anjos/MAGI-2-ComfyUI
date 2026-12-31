@@ -1265,8 +1265,9 @@ def sample_latents(
 
     _is_ep = is_entropack_dir(model_path)
     if cache_mode == "mHC Cache":
-        if not _is_ep or not use_native or batch_n != 1 or small_steps or loras or eff_steps < 8:
-            raise ValueError("mHC Cache requires EntroPack, default shifted Euler or UniPC2 BH2, 8+ steps, one clip, Grow off and no LoRA.")
+        from .mhc_cache import check_settings
+
+        check_settings(_is_ep, use_native, eff_steps, batch_n, bool(small_steps), bool(loras), f"{sampler_name}, {scheduler}")
     if show_simulations and sim_cb is not None and not _is_ep:
         import os
         import time as _time
