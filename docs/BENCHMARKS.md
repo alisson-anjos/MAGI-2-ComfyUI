@@ -186,6 +186,6 @@ The scene shows a fox walking in snow. Step 5 reused the 38 middle layers.
 | mHC Cache | 184.7 s | 635.3 GB | 16.34 GiB |
 
 Sampling took 12.6% less time and Linux `/proc/self/io` reported 12.1%
-fewer bytes read. Timings exclude prompt encoding and decoding. Motion
-changed slightly, with more blur around the paws in some frames. Compare
-against Exact with your own prompt and seed before choosing this mode.
+fewer bytes read. Timings exclude prompt encoding and decoding. See the
+[mHC Cache experiments](MHC_CACHE.md) for reproduction settings, the Euler
+runs and observations on motion, fur and foreground snowflakes.
