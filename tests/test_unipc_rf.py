@@ -15,7 +15,8 @@ def test_examples():
             names = [n["widgets_values"][3] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
         else:
             names = [n["inputs"]["sampler_name"] for n in graph.values() if n["class_type"] == "MAGI2Sampler"]
-        assert names and all(name == NAME for name in names), path
+        expected = "euler" if "_mhc" in path.name else NAME  # the mHC Cache workflow uses Euler, UniPC2 can cause ghosting
+        assert names and all(name == expected for name in names), path
 
 
 def test_paired_grid():
