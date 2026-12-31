@@ -28,15 +28,18 @@ All runs used an RTX 5090, EntroPack 1.7b, seed 42, 25 frames at 12.5 fps, top-k
 | --- | --- | --- | --- | --- | --- |
 | Euler 16 | 448×256 | 34 / 12 | 405.0 → 472.8 s | 1064.4 → 748.6 GB | 29.7% |
 | Euler 16 | 1280×720 | 34 / 6 | 725.0 → 340.9 s | 1419.9 → 983.4 GB | 30.7% |
+| Euler 8 | 1280×720 | 18 / 6 | 204.0 → 184.2 s | 722.4 → 635.3 GB | 12.1% |
 | UniPC2 BH2 + LogSNR 8 | 1280×720 | 18 / 6 | 211.3 → 184.7 s | 722.5 → 635.3 GB | 12.1% |
 
-Other GPU workloads affected both Euler comparisons. Their total times cannot establish a speedup. The smaller resolution was a smoke test. Use 720p or higher for EntroPack 1.7b. The UniPC2 pair used the updated EntroPack reader. It saved 26.6 seconds (12.6%) while peak VRAM rose from 15.18 to 16.34 GiB.
+Other GPU workloads affected both 16-step Euler comparisons. Their total times cannot establish a speedup. The smaller resolution was a smoke test. Use 720p or higher for EntroPack 1.7b. Both 8-step pairs used the updated EntroPack reader. Euler saved 19.8 s (9.7%). UniPC2 saved 26.6 seconds (12.6%) while peak VRAM rose from 15.18 to 16.34 GiB.
 
 ### Prompt
 
 > A red fox walks across fresh snow beside a quiet pine forest at sunrise. Low golden sunlight illuminates the fur and falling snowflakes. Soft footsteps crunch in the snow and a light wind blows.
 
 ### What changed visually
+
+With Euler at 8 steps, the paws showed motion blur in both modes. We saw little difference in the paw outlines between Exact and cache in the sampled frames. This single scene does not establish a general advantage for either sampler.
 
 In the UniPC2 comparison, the fox's gait and the position of trees changed slightly. The paws looked softer in some frames. A viewer also reported missing foreground snowflakes. Because the framing and motion differed, the comparison cannot establish that the cache caused additional motion blur or removed specific flakes. Watch the full clips and compare matching areas at native resolution. Fine particles, fur and fast movement deserve particular attention.
 
