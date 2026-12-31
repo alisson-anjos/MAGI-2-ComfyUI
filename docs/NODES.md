@@ -50,9 +50,9 @@ All of these are off until you turn them on. They are new, so compare them with 
 | *Load LoRA*, `first_step` and `last_step` | Uses the LoRA only in these steps |
 | *Load Model*, `keep_in_ram` | For several videos in a row with a QTIP version. The model stays in RAM after a video, and that RAM is not free for other programs |
 
-### Experts profiles
+### Experts profiles (experimental)
 
-*Create Experts Profile* makes a small style file from words, and *Use Experts Profile* pushes a video toward that style. For every model except Ternary. See the [guide](EXPERTS_PROFILES.md).
+*Create Experts Profile* makes a small style file from words, and *Use Experts Profile* pushes a video toward that style. Best in short scenes. For every model except Ternary. See the [guide](EXPERTS_PROFILES.md).
 
 *Load Model*, `entropack_compute`: `INT8 (Fast)` computes the experts of an EntroPack in 8 bit. Experimental, see the [measurements](ENTROPACK.md#int8-experts).
 

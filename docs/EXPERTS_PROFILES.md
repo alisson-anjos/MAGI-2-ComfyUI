@@ -1,6 +1,8 @@
-# Experts profiles: change the style without a LoRA
+# Experts profiles (experimental): change the style without a LoRA
 
 [Back to the README](../README.md)
+
+> **Experimental.** It works best in **short scenes**. In our 15 second test with fast movement, the profile also changed the scene and the movement: a bird turned around, its claws were in the wrong place, and feathers became soft. Always compare with `strength` 0 and the same seed, and leave the profile off for a final long video if it looks worse. The example video was made with the first version; newer ones give a slightly different picture. We are still improving it.
 
 **In short: it finds which parts of the experts work more for each style, and turns them up.**
 
@@ -13,7 +15,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
 
 *One prompt, one seed, no style word: no profile, anime, realism and strong anime. EntroPack 3.4b, 1024×576. Realism is the anime profile at strength −1, strong anime is strength 2. This clip comes from our first test, which kept an exact value for every neuron; the shared file rounds it to five levels. Whisper understood the spoken sentence in all four.*
 
-> **Experimental.** It works with **EntroPack, QTIP and W4A8** models, not with Ternary. We made videos with EntroPack 3.4b, EntroPack 1.7b and QTIP 2-bit on an RTX 5090. W4A8 uses the same calculation as QTIP, but we have not made a video with it yet. Tell us how it goes with other versions.
+> It works with **EntroPack, QTIP and W4A8** models, not with Ternary. We made videos with EntroPack 3.4b, EntroPack 1.7b and QTIP 2-bit on an RTX 5090. W4A8 uses the same calculation as QTIP, but we have not made a video with it yet. Tell us how it goes with other versions.
 
 ## Use a profile
 
@@ -30,7 +32,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
    | `anime.safetensors` | 2D anime with clean lines |
    | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
-   > **Update to 0.2.25 or newer.** Older versions could smear feathers, rock and clouds with `realism` (before 0.2.21) or made styles too weak (0.2.21 to 0.2.24). Now the experts may share the work in another way while every point of the picture keeps its total. In our four short scenes `anime` at `strength` 1 is strong again. **`realism` is still weak in one case:** in a 15 second scene whose prompt already asked for a realistic look, the stains were gone but feathers became softer than without a profile. Use `realism` for prompts that come out too much like a drawing, not for scenes that are already realistic. For cleaner texture set `last_step` to 4 of 8 steps.
+   > **Update to 0.2.27 or newer.** Making a profile stopped with an error from 0.2.22 to 0.2.26. Older versions could smear feathers, rock and clouds with `realism` (before 0.2.21) or made styles too weak (0.2.21 to 0.2.24). Now the experts may share the work in another way while every point of the picture keeps its total. In our four short scenes `anime` at `strength` 1 is strong again. **`realism` is still weak in one case:** in a 15 second scene whose prompt already asked for a realistic look, the stains were gone but feathers became softer than without a profile. Use `realism` for prompts that come out too much like a drawing, not for scenes that are already realistic. For cleaner texture set `last_step` to 4 of 8 steps.
 
 2. Open [`t2v_experts_profile.json`](../examples/t2v_experts_profile.json).
 3. Choose your model in *Load Model*.

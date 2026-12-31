@@ -451,7 +451,7 @@
       "color": "#2a3a4a",
       "bgcolor": "#1b2733",
       "widgets_values": [
-        "**1.** Get the anime profile: run `python download_models.py --profiles` in the node folder. Or make your own with the *create_experts_profile* workflow. Then press **R**.\n\n**2.** Choose your model in *Load Model*. Every model works except **Ternary**.\n\n**3.** Choose the profile and queue. The prompt needs no style word.\n\nUse 1280×720 or larger with EntroPack 1.7b."
+        "**Experimental.** Best in short scenes. In long videos with fast movement it can also change the scene and the movement.\n\n**1.** Get the anime profile: run `python download_models.py --profiles` in the node folder. Or make your own with the *create_experts_profile* workflow. Then press **R**.\n\n**2.** Choose your model in *Load Model*. Every model works except **Ternary**.\n\n**3.** Choose the profile and queue. The prompt needs no style word.\n\nUse 1280×720 or larger with EntroPack 1.7b."
       ]
     },
     {
@@ -475,7 +475,7 @@
       "color": "#2a3a4a",
       "bgcolor": "#1b2733",
       "widgets_values": [
-        "| `strength` | Result |\n| --- | --- |\n| 0 | off, the normal model |\n| 0.5 | a lighter push |\n| **1** | **normal, start here** |\n| 1.4 | the strongest, above it almost nothing changes |\n| below 0 | away from the style |\n\nTo compare, make the video again with `strength` 0 and the same seed.\n\nThe scene changes a little too, not only the style.\n\nFor the cleanest fine texture set `last_step` to 4 of 8 steps.\n\nUse version 0.2.25 or newer: older ones damaged fine texture or made the style too weak."
+        "| `strength` | Result |\n| --- | --- |\n| 0 | off, the normal model |\n| 0.5 | a lighter push |\n| **1** | **normal, start here** |\n| 1.4 | the strongest, above it almost nothing changes |\n| below 0 | away from the style |\n\nTo compare, make the video again with `strength` 0 and the same seed.\n\nThe scene changes a little too, not only the style.\n\nFor the cleanest fine texture set `last_step` to 4 of 8 steps.\n\nUse version 0.2.27 or newer: older ones damaged fine texture or made the style too weak."
       ]
     }
   ],

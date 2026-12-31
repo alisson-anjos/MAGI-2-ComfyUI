@@ -264,7 +264,7 @@
       "color": "#2a3a4a",
       "bgcolor": "#1b2733",
       "widgets_values": [
-        "**1.** Choose your model in *Load Model*. Every model works except **Ternary**.\n\n**2.** Write a `file_name`, the look in `style`, and what happens in `scenes`.\n\n**3.** Queue. Every scene is made twice: in your style and in the look of `compare_with`. The panel shows a preview of your style after every step. **If it looks wrong, cancel** and describe the style better.\n\n**4.** The file goes to `ComfyUI/models/magi2-profiles`. Look at the clips. If you like your style in them, open the *t2v_experts_profile* workflow, press **R** and choose the file.\n\nYou do this once per style. The file is small and you can share it."
+        "**Experimental.** Needs version 0.2.27 or newer.\n\n**1.** Choose your model in *Load Model*. Every model works except **Ternary**.\n\n**2.** Write a `file_name`, the look in `style`, and what happens in `scenes`.\n\n**3.** Queue. Every scene is made twice: in your style and in the look of `compare_with`. The panel shows a preview of your style after every step. **If it looks wrong, cancel** and describe the style better.\n\n**4.** The file goes to `ComfyUI/models/magi2-profiles`. Look at the clips. If you like your style in them, open the *t2v_experts_profile* workflow, press **R** and choose the file.\n\nYou do this once per style. The file is small and you can share it."
       ]
     },
     {

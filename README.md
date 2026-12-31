@@ -7,7 +7,9 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
   <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/granny_720p_6_steps.mp4"><strong>Play with sound</strong></a> · 1280×720, 6 steps, RTX 5090
 </p>
 
-## New: Experts Profiles, change the style without a LoRA
+## New: Experts Profiles (experimental), change the style without a LoRA
+
+> **Experimental.** It works best in **short scenes**. In our 15 second test with fast movement, the profile also changed the scene and the movement: a bird turned around, its claws were in the wrong place, and feathers became soft. Always compare with `strength` 0 and the same seed, and leave the profile off for a final long video if it looks worse. The example video was made with the first version; newer ones give a slightly different picture. We are still improving it.
 
 <p align="center">
   <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><img src="assets/samples/experts_profile_strength.jpg" width="85%" alt="The same scene without a profile, with the anime profile, with realism, and with strong anime" /></a><br />
@@ -17,7 +19,7 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
 **It finds which parts of the experts work more for each style, and turns them up.** The result is a 38 MB file that you can share. It is not a LoRA and not an embedding: your prompt and the model files stay the same.
 
 - **Use one:** run `python download_models.py --profiles` to get [`anime` and `realism`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2-profiles), then open [this workflow](examples/t2v_experts_profile.json)
-- **Update to 0.2.25 or newer.** Older versions could smear feathers, rock and clouds with `realism` (before 0.2.21) or made styles too weak (0.2.21 to 0.2.24). Now the experts may share the work in another way while every point of the picture keeps its total. In our four short scenes `anime` at `strength` 1 is strong again. **`realism` is still weak in one case:** in a 15 second scene whose prompt already asked for a realistic look, the stains were gone but feathers became softer than without a profile. Use `realism` for prompts that come out too much like a drawing, not for scenes that are already realistic. For cleaner texture set `last_step` to 4 of 8 steps.
+- **Update to 0.2.27 or newer.** Making a profile stopped with an error from 0.2.22 to 0.2.26. Older versions could smear feathers, rock and clouds with `realism` (before 0.2.21) or made styles too weak (0.2.21 to 0.2.24). Now the experts may share the work in another way while every point of the picture keeps its total. In our four short scenes `anime` at `strength` 1 is strong again. **`realism` is still weak in one case:** in a 15 second scene whose prompt already asked for a realistic look, the stains were gone but feathers became softer than without a profile. Use `realism` for prompts that come out too much like a drawing, not for scenes that are already realistic. For cleaner texture set `last_step` to 4 of 8 steps.
 - **Make your own from words:** [this workflow](examples/create_experts_profile.json). It needs one calibration per style, which can take a while: 23 minutes on an RTX 5090 with EntroPack 3.4b, longer on a slower PC
 - **How it works:** [the guide](docs/EXPERTS_PROFILES.md)
 
