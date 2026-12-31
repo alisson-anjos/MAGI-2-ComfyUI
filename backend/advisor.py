@@ -348,7 +348,8 @@ def recommend_config(
     model_installed = any(qinfo["folder"] in m or qinfo["key"] in m.lower() for m in installed_models)
     has_dmd2 = any("dmd2" in lr.lower() for lr in installed_loras)
 
-    steps = 6
+    few = goal == "Fast 6 Steps (DMD2 LoRA)"
+    steps = 6 if few else 8
     use_dmd2_lora = True
     if not model_installed and installed_models:
         warnings.append(f"Recommended folder '{qinfo['folder']}' not detected locally (found: {', '.join(installed_models[:3])}).")
@@ -390,7 +391,7 @@ def recommend_config(
         "height": int(height),
         "steps": int(steps),
         "use_dmd2_lora": use_dmd2_lora,
-        "sampler_name": "unipc2_bh2_shifted",
+        "sampler_name": "unipc2_bh2_shifted" if few else "unipc2_bh2_logsnr",  # LogSNR can cause ghosting with few steps
         "scheduler": "magi2_shifted",
         "video_shift": 7.0,
         "audio_shift": 3.0,

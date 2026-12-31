@@ -13,9 +13,12 @@ def test_examples():
         graph = json.loads(path.read_text())
         if "nodes" in graph:
             names = [n["widgets_values"][3] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
+            steps = [n["widgets_values"][2] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
         else:
             names = [n["inputs"]["sampler_name"] for n in graph.values() if n["class_type"] == "MAGI2Sampler"]
-        assert names and all(name == SHIFTED for name in names), path  # LogSNR can cause ghosting with few steps
+            steps = [n["inputs"]["steps"] for n in graph.values() if n["class_type"] == "MAGI2Sampler"]
+        assert names and all(name == NAME for name in names), path
+        assert steps and all(n == 8 for n in steps), path  # LogSNR can cause ghosting with few steps
 
 
 def test_paired_grid():

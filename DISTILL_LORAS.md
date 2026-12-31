@@ -1,8 +1,8 @@
 # Fast LoRA: video in 6 steps
 
-**For 8 steps without a LoRA**, see [UniPC2 for MAGI-2](README.md#8-steps-without-a-dmd-lora). The LoRA was trained on the model's own schedule: use `euler` or `unipc2_bh2_shifted`, with `scheduler` on `magi2_shifted`.
+**For 8 steps without a LoRA**, see [UniPC2 for MAGI-2](README.md#8-steps-without-a-dmd-lora). The workflows with the LoRA also use 8 steps, with `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`.
 
-> **Do not use `unipc2_bh2_logsnr` with a LoRA.** Its LogSNR schedule caused ghosting (doubled or smeared arms, legs and bodies) in our 720p fight scene with 4 steps. `euler` and `unipc2_bh2_shifted` did not.
+> **For fewer than 8 steps, use `euler` or `unipc2_bh2_shifted`.** With 4 steps, `unipc2_bh2_logsnr` caused ghosting (doubled or smeared arms, legs and bodies) in our 720p fight scene; the other two did not. The LoRA was trained on the model's own schedule, the one these two use.
 
 A distillation LoRA (DMD2) for MAGI-2, trained with [LatentFlow](https://github.com/alisson-anjos/LatentFlow). It works for text, picture and reference to video. It is still in training.
 
@@ -15,8 +15,8 @@ A distillation LoRA (DMD2) for MAGI-2, trained with [LatentFlow](https://github.
 | Setting | Value |
 | --- | --- |
 | Strength | 1.0 |
-| Steps | **6**, or **8** for more detail. **Do not use 4** |
-| Sampler, scheduler | `euler`, `magi2_shifted` |
+| Steps | **8**, or **6** to save time. **Do not use 4** |
+| Sampler, scheduler | 8 steps: `unipc2_bh2_logsnr`, `magi2_shifted`. 6 steps: `euler` or `unipc2_bh2_shifted`, `magi2_shifted` |
 | Video shift, audio shift | 7, 3 |
 | Model | QTIP 2-bit or W4A8. QTIP-1.5-Mix with 8 steps. The ternary version can show coloured bands |
 
@@ -83,4 +83,4 @@ With 4 steps, fast movement leaves ghosts, and a person can appear twice.
 
 - The file name says "4-6step" because that is what it was trained for. Use 6 or more.
 - Keep `strength` at 1.0. At 2.0 with 4 steps, colours spread over walls, floors and clothes in our tests.
-- The workflows without the LoRA use UniPC2 with 8 steps. More steps can give more detail and take longer.
+- All workflows use UniPC2 with 8 steps. More steps can give more detail and take longer.

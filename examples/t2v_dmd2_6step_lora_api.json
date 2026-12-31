@@ -52,8 +52,8 @@
         0
       ],
       "seed": 42,
-      "steps": 6,
-      "sampler_name": "unipc2_bh2_shifted",
+      "steps": 8,
+      "sampler_name": "unipc2_bh2_logsnr",
       "scheduler": "magi2_shifted",
       "speed_mode": "Exact",
       "live_metrics": true,

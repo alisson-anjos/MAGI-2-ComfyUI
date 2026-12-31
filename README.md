@@ -51,17 +51,17 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 
 | Setting | Value |
 | --- | --- |
-| `sampler_name` | `unipc2_bh2_shifted` |
+| `sampler_name` | `unipc2_bh2_logsnr` |
 | `scheduler` | `magi2_shifted` |
 | `steps` | `8` |
 | `video_shift` / `audio_shift` | `7` / `3` |
 | `speed_mode` / `grow` | `Exact` / `Off` |
 
-Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with the model's own schedules for video and audio. `unipc2_bh2_logsnr` is the same solver with a LogSNR schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
+Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with a LogSNR schedule for video and audio. `unipc2_bh2_shifted` is the same solver with the model's own schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
 
-> **The LogSNR schedule can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps. In our 720p fight scene (4 steps, DMD2 LoRA) both Euler and UniPC2 showed it with LogSNR, and neither did with the model's own schedule. The workflows now use that one: `unipc2_bh2_shifted` or `euler`, with `scheduler` on `magi2_shifted` (not `normal`).
+> **Few steps:** with 4 steps, the LogSNR schedule can cause ghosting: doubled or smeared arms, legs and bodies, mostly in fast motion. Our 720p fight scene showed it at 4 steps with the DMD2 LoRA, with both Euler and UniPC2. With 8 steps and no LoRA we did not see it in the same scene. The workflows use LogSNR with 8 steps. For fewer steps choose `unipc2_bh2_shifted` or `euler`. Keep `scheduler` on `magi2_shifted` (not `normal`) in every case.
 
-Our first 8-step test used the LogSNR schedule on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
+Our first 8-step test ran on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
 
 Not sure about the settings? In *MAGI-2 · Hardware Advisor*, on the left of every workflow, press **Apply to MAGI-2 Nodes**. It fills in what fits your PC.
 
@@ -75,14 +75,14 @@ For one clip with 8 or more steps, try **mHC Cache (EntroPack, experimental)** i
 | --- | --- |
 | try UniPC2 + mHC Cache at 720p without a LoRA | [8-step workflow](examples/t2v_entropack_720p_unipc_mhc.json) · [API](examples/t2v_entropack_720p_unipc_mhc_api.json) |
 | make a video from text | [`t2v_clean.json`](examples/t2v_clean.json) |
-| make it faster, in 6 steps | [`t2v_dmd2_6step_clean.json`](examples/t2v_dmd2_6step_clean.json) and [the LoRA](DISTILL_LORAS.md) |
+| use the fast LoRA (8 steps, or 6 to save time) | [`t2v_dmd2_6step_clean.json`](examples/t2v_dmd2_6step_clean.json) and [the LoRA](DISTILL_LORAS.md) |
 | start from my picture | [`i2v_low_vram.json`](examples/i2v_low_vram.json) |
 | use people or things from my pictures | [`r2v_low_vram.json`](examples/r2v_low_vram.json) |
 | make a video for my own voice or music | [`t2v_your_sound.json`](examples/t2v_your_sound.json) |
 | make a clip larger and smoother after sampling | [`t2v_refiner.json`](examples/t2v_refiner.json) · [Refiner files](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/magi2_refiner) · [Setup and LoRA](docs/NODES.md#refiner) |
 | make videos from several prompts at once | [`t2v_multi_prompt_batch.json`](examples/t2v_multi_prompt_batch.json) |
 | generate two seeds in one EntroPack pass | [Two-clip workflow](examples/t2v_entropack_batch2.json) · [RTX 4090 measurements](docs/BENCHMARKS.md#two-seeds-in-one-pass-on-an-rtx-4090) |
-| use EntroPack + Mixed-BPP Builder (6 steps) | [`t2v_entropack_builder_6step.json`](examples/t2v_entropack_builder_6step.json) *(run `python install_entropack.py` first)* |
+| use EntroPack + Mixed-BPP Builder (8 steps) | [`t2v_entropack_builder_6step.json`](examples/t2v_entropack_builder_6step.json) *(run `python install_entropack.py` first)* |
 | fast 720p (`1280×720`, 10s, Spark 30% + EntroPack) | [`t2v_entropack_720p_spark.json`](examples/t2v_entropack_720p_spark.json) |
 
 Files that end in `_api.json` are for scripts, not for the ComfyUI window.
@@ -91,7 +91,7 @@ Files that end in `_api.json` are for scripts, not for the ComfyUI window.
 
 | | Size | Steps |
 | --- | --- | --- |
-| First tries | 640×352 | 8, or 6 with the LoRA |
+| First tries | 640×352 | 8 |
 | Good quality | 896×512 | 8 |
 | Best detail, slowest | 1280×720 | 8 or more |
 

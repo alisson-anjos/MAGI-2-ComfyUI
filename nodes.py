@@ -359,7 +359,7 @@ class MAGI2W4A8Sampler:
                     "tooltip": "Clip length. 0 makes a single image (connect Decode images to Save Image). Clips above 15 s work but were tested less.",
                 }),
                 "fps": ([12.5, 25.0], {"default": 12.5}),
-                "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
+                "steps": ("INT", {"default": 8, "min": 1, "max": 32}),
                 "top_k": ("INT", {"default": 8, "min": 1, "max": 8}),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "cache_mode": (_CACHE_MODES, {
@@ -375,7 +375,7 @@ class MAGI2W4A8Sampler:
                 "first_frame": ("MAGI2_FIRST_FRAME",),
                 "sampler_name": (_MAGI2_SAMPLERS, {
                     "default": "euler",
-                    "tooltip": "UniPC2 BH2 shifted uses the model's own schedule, like euler. LogSNR can cause ghosting with few steps. A SAMPLER wire overrides this choice.",
+                    "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. A SAMPLER wire overrides this choice.",
                 }),
                 "scheduler": (_MAGI2_SCHEDULERS, {
                     "default": "magi2_shifted",
@@ -1213,7 +1213,7 @@ class MAGI2Sampler:
                 "latent_image": ("MAGI2_LATENT",),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "steps": ("INT", {"default": 8, "min": 1, "max": 32}),
-                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_shifted", "tooltip": "UniPC2 BH2 shifted uses the model's own schedule, like euler. LogSNR can cause ghosting with few steps. Keep magi2_shifted and disconnect SIGMAS."}),
+                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_logsnr", "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. Keep magi2_shifted and disconnect SIGMAS."}),
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",

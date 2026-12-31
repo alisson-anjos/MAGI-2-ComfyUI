@@ -62,7 +62,7 @@ def main() -> int:
     ap.add_argument("--height", type=int, default=0)
     ap.add_argument("--fps", type=float, default=12.5)
     ap.add_argument("--seconds", type=float, default=5.0)
-    ap.add_argument("--steps", type=int, default=16)
+    ap.add_argument("--steps", type=int, default=8)
     ap.add_argument("--top-k", type=int, default=8)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--ram-cache-gb", type=float, default=0.0)

@@ -54,7 +54,7 @@
         "Node name for S&R": "MAGI2HardwareAdvisor"
       },
       "widgets_values": [
-        "Fast 6 Steps (DMD2 LoRA)",
+        "Balanced (Recommended)",
         "Auto (Recommend Best)",
         0.0,
         0.0,
@@ -331,7 +331,7 @@
         42,
         "fixed",
         8,
-        "unipc2_bh2_shifted",
+        "unipc2_bh2_logsnr",
         "magi2_shifted",
         "Exact",
         true,
@@ -586,7 +586,7 @@
       "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**Keep `sampler_name` on `unipc2_bh2_shifted` and `scheduler` on `magi2_shifted`** (not `normal`). `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\n`euler` with `magi2_shifted` works too."
+        "**Use 8 steps with `sampler_name` on `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`** (not `normal`).\n\nWith few steps, such as 4, LogSNR can cause ghosting: doubled or smeared arms, legs and bodies. For fewer than 8 steps use `unipc2_bh2_shifted`.\n\n`euler` with `magi2_shifted` works too."
       ],
       "color": "#432",
       "bgcolor": "#653"

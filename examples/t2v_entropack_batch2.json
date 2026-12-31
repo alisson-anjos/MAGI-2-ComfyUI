@@ -21,7 +21,7 @@
       "outputs": [],
       "properties": {},
       "widgets_values": [
-        "Install EntroPack and select your local EntroPack 2b checkpoint. The 4-step preset requires the DMD2 g0042 LoRA.\n\nEmpty Latent sets batch_size to 2. Keep the sampler in Exact mode. Both clips share the model reads. Each Decode node selects a different clip, including its own audio.\n\nThe two outputs use the sampler seed and the next seed (42 and 43 by default). Keep both Save Video nodes enabled.\n\nRAM and VRAM are automatic here. The RTX 4090 benchmark used manual cache limits of 44 GiB RAM and 6 GiB VRAM. Leave the automatic settings on if your PC has less free memory."
+        "Install EntroPack and select your local EntroPack 2b checkpoint. The workflow uses the DMD2 g0042 LoRA with 8 steps.\n\nEmpty Latent sets batch_size to 2. Keep the sampler in Exact mode. Both clips share the model reads. Each Decode node selects a different clip, including its own audio.\n\nThe two outputs use the sampler seed and the next seed (42 and 43 by default). Keep both Save Video nodes enabled.\n\nRAM and VRAM are automatic here. The RTX 4090 benchmark used manual cache limits of 44 GiB RAM and 6 GiB VRAM. Leave the automatic settings on if your PC has less free memory."
       ],
       "color": "#234",
       "bgcolor": "#345"
@@ -292,8 +292,8 @@
       "widgets_values": [
         42,
         "fixed",
-        4,
-        "unipc2_bh2_shifted",
+        8,
+        "unipc2_bh2_logsnr",
         "magi2_shifted",
         "Exact",
         true,
@@ -622,7 +622,7 @@
       "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**Keep `sampler_name` on `unipc2_bh2_shifted` and `scheduler` on `magi2_shifted`** (not `normal`). `unipc2_bh2_logsnr` can cause ghosting with few steps: doubled or smeared arms, legs and bodies.\n\n`euler` with `magi2_shifted` works too.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
+        "**Use 8 steps with `sampler_name` on `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`** (not `normal`).\n\nWith few steps, such as 4, LogSNR can cause ghosting: doubled or smeared arms, legs and bodies. For fewer than 8 steps use `unipc2_bh2_shifted`.\n\n`euler` with `magi2_shifted` works too.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
       ],
       "color": "#432",
       "bgcolor": "#653"
