@@ -11,6 +11,8 @@ def test_examples():
     assert NAME in MAGI2_SAMPLERS
     for path in (Path(__file__).parents[1] / "examples").glob("*.json"):
         graph = json.loads(path.read_text())
+        if path.name.startswith("create_experts_profile"):  # its node samples by itself
+            continue
         if "nodes" in graph:
             names = [n["widgets_values"][3] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
             steps = [n["widgets_values"][2] for n in graph["nodes"] if n["type"] == "MAGI2Sampler"]
