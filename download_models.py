@@ -316,7 +316,7 @@ def main() -> int:
     ap.add_argument("--skip-text-encoder", action="store_true", help="Skip qwen3.5_27b_w4a8_int.safetensors.")
     ap.add_argument("--skip-aux", action="store_true", help="Skip tokenizer JSONs, TurboVAED, EAR_VAE, and Wan2.2_VAE.pth.")
     ap.add_argument("--preview", action="store_true", help="Only download the small decoder for the moving preview (44 MB).")
-    ap.add_argument("--profiles", action="store_true", help="Only download the experts profiles, such as anime (small files, for EntroPack models).")
+    ap.add_argument("--profiles", action="store_true", help="Only download the experts profiles, such as anime (small files, for every model except Ternary).")
     ap.add_argument("--dry-run", action="store_true", help="Show what would be downloaded without touching the network.")
     args = ap.parse_args()
     if args.quant == "qtip":

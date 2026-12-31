@@ -451,7 +451,7 @@
       "color": "#2a3a4a",
       "bgcolor": "#1b2733",
       "widgets_values": [
-        "**1.** Get the anime profile: run `python download_models.py --profiles` in the node folder. Or make your own with the *create_experts_profile* workflow. Then press **R**.\n\n**2.** Choose your **EntroPack** model in *Load Model*. Other models do not work with profiles yet.\n\n**3.** Choose the profile and queue. The prompt needs no style word.\n\nUse 1280×720 or larger with EntroPack 1.7b."
+        "**1.** Get the anime profile: run `python download_models.py --profiles` in the node folder. Or make your own with the *create_experts_profile* workflow. Then press **R**.\n\n**2.** Choose your model in *Load Model*. Every model works except **Ternary**.\n\n**3.** Choose the profile and queue. The prompt needs no style word.\n\nUse 1280×720 or larger with EntroPack 1.7b."
       ]
     },
     {

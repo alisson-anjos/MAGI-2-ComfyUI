@@ -52,7 +52,7 @@ All of these are off until you turn them on. They are new, so compare them with 
 
 ### Experts profiles
 
-*Create Experts Profile* makes a small style file from words, and *Use Experts Profile* pushes a video toward that style. For EntroPack models. See the [guide](EXPERTS_PROFILES.md).
+*Create Experts Profile* makes a small style file from words, and *Use Experts Profile* pushes a video toward that style. For every model except Ternary. See the [guide](EXPERTS_PROFILES.md).
 
 *Load Model*, `entropack_compute`: `INT8 (Fast)` computes the experts of an EntroPack in 8 bit. Experimental, see the [measurements](ENTROPACK.md#int8-experts).
 

@@ -20,7 +20,7 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
 - **Make your own from words:** [this workflow](examples/create_experts_profile.json). It needs one calibration per style, which can take a while: 23 minutes on an RTX 5090 with EntroPack 3.4b, longer on a slower PC
 - **How it works:** [the guide](docs/EXPERTS_PROFILES.md)
 
-Experimental, for **EntroPack** models. Needs version 0.2.18 of the nodes or newer.
+Experimental. The same file works with **EntroPack, QTIP and W4A8** (W4A8 not tested in a video yet), not with Ternary. QTIP and W4A8 need version 0.2.20 of the nodes or newer.
 
 ## Start in 3 steps
 

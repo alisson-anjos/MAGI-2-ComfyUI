@@ -13,7 +13,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
 
 *One prompt, one seed, no style word: no profile, anime, realism and strong anime. EntroPack 3.4b, 1024×576. Realism is the anime profile at strength −1, strong anime is strength 2. This clip comes from our first test, which kept an exact value for every neuron; the shared file rounds it to five levels. Whisper understood the spoken sentence in all four.*
 
-> **Experimental.** It works with **EntroPack** models. We tested it on EntroPack 3.4b and 1.7b with an RTX 5090. Tell us how it goes with other versions.
+> **Experimental.** It works with **EntroPack, QTIP and W4A8** models, not with Ternary. We made videos with EntroPack 3.4b, EntroPack 1.7b and QTIP 2-bit on an RTX 5090. W4A8 uses the same calculation as QTIP, but we have not made a video with it yet. Tell us how it goes with other versions.
 
 ## Use a profile
 
@@ -31,7 +31,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
    | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
 2. Open [`t2v_experts_profile.json`](../examples/t2v_experts_profile.json).
-3. Choose your EntroPack model in *Load Model*.
+3. Choose your model in *Load Model*.
 4. Press **R**, choose the profile in **MAGI-2 · Use Experts Profile**, and queue.
 
 In your own workflow, put **Use Experts Profile** between *Load Model* and *Sampler*.
@@ -57,7 +57,7 @@ The first steps decide most of the style. `last_step` stops the profile early; 0
 
 With 8 steps, **`last_step` 4 gave almost the same style as all steps** in these four scenes. With 2 the picture stayed realistic. The steps without the profile run at the normal speed.
 
-### One file for all EntroPack sizes
+### One file for all models
 
 You do not need one profile per model. This file was **made with EntroPack 3.4b and used with 1.7b**, at 1280×720:
 
@@ -68,11 +68,20 @@ You do not need one profile per model. This file was **made with EntroPack 3.4b 
 
 *Above without a profile, below with it. Same prompt and seed, 8 steps, the file you can download.*
 
-The **per-expert** EntroPacks (`entropack_perexpert_*`) keep the experts in another order. The nodes know that order and move the profile with it. We checked the order against the original model, but have not made a video with a profile on these models yet.
+And here **the same file with QTIP 2-bit**:
+
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_qtip.mp4"><img src="../assets/samples/experts_profile_qtip.jpg" width="100%" alt="Four scenes with QTIP 2-bit: without a profile above, with the anime profile below"></a>
+  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_qtip.mp4"><strong>Play the video</strong></a>
+</p>
+
+*Above without a profile, below with it. Same prompt and seed, 8 steps, 1280×720. QTIP and W4A8 need version 0.2.20 of the nodes or newer.*
+
+A model may keep its experts in another order, as the **per-expert** EntroPacks do, or have fewer of them. The nodes recognise every expert by its row in the router, which no published version changes, and move the profile with it. A new quantization needs no table of its own.
 
 ## Make your own profile
 
-1. Open [`create_experts_profile.json`](../examples/create_experts_profile.json) and choose your EntroPack model.
+1. Open [`create_experts_profile.json`](../examples/create_experts_profile.json) and choose your model.
 2. Fill in the fields:
 
    | Field | What to write | Example |
@@ -166,9 +175,9 @@ Giving some neurons more strength to steer a model is a known idea from language
 
 - **The scene changes too.** The framing, clothes and details are not the same as without the profile.
 - **The style is general.** It does not copy one artist or one film. Our anime profile sometimes looks more like a western cartoon.
-- **EntroPack only for now.** Other models stop with a clear message, and so does a folder that mixes several EntroPack sizes.
+- **Not with Ternary**, and not with a folder that mixes several EntroPack sizes. Both stop with a clear message.
 - **One profile at a time.** With two *Use Experts Profile* nodes in a row, the last one counts.
-- A model with experts or neurons removed (pruned) cannot use a profile.
+- A model with neurons removed (pruned) cannot use a profile. One with whole experts removed can, but we have not made a video with such a model.
 - Sampling with a profile takes a little longer, see [Time and size](#time-and-size).
 
 ## Something is wrong?
@@ -176,7 +185,7 @@ Giving some neurons more strength to steer a model is a known idea from language
 | Problem | Try |
 | --- | --- |
 | The profile is not in the list | Check that it is in `ComfyUI/models/magi2-profiles`, then press **R** |
-| *Experts profiles work with EntroPack models for now* | Choose an EntroPack model in *Load Model* |
+| *Experts profiles do not work with the Ternary models* | Choose an EntroPack, QTIP or W4A8 model in *Load Model* |
 | The style is too weak | Raise `strength` to 1.5, or make the profile with more and different scenes |
 | The picture looks strange | Lower `strength` to 0.5 |
 | Red nodes | Update the nodes and restart ComfyUI |
