@@ -44,7 +44,18 @@ In your own workflow, put **Use Experts Profile** between *Load Model* and *Samp
 | `1.5` to `2` | Stronger, with more contrast |
 | below `0` | Away from the style |
 
-`first_step` and `last_step` choose the steps that use the profile. Leave them at 1 and 0 to use it in all steps.
+### Only in the first steps
+
+The first steps decide most of the style. `last_step` stops the profile early; 0 uses it in all steps.
+
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_steps.mp4"><img src="../assets/samples/experts_profile_steps.jpg" width="100%" alt="Four scenes, from top to bottom: no profile, profile in steps 1 to 2, in steps 1 to 4, and in all 8 steps"></a>
+  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_steps.mp4"><strong>Play the video</strong></a>
+</p>
+
+*From top to bottom: no profile, only steps 1 and 2, steps 1 to 4, all 8 steps. EntroPack 1.7b, same prompt and seed.*
+
+With 8 steps, **`last_step` 4 gave almost the same style as all steps** in these four scenes. With 2 the picture stayed realistic. The steps without the profile run at the normal speed.
 
 ### One file for all EntroPack sizes
 
