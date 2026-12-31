@@ -1952,7 +1952,7 @@ class MAGI2CreateExpertsProfile:
             "required": {
                 "model": ("MAGI2_MODEL",),
                 "text_encoder": (choices_for("text_encoder"),),
-                "file_name": ("STRING", {"default": "anime", "tooltip": "Name of the new file. A file with this name is replaced."}),
+                "file_name": ("STRING", {"default": "my_style", "tooltip": "Name of the new file. A file with this name is replaced."}),
                 "style": ("STRING", {
                     "default": "2D anime, clean line art, cel shading, painted background", "multiline": True,
                     "tooltip": "Describe the look you want.",

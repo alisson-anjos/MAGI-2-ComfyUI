@@ -1,0 +1,392 @@
+{
+  "last_node_id": 9,
+  "last_link_id": 8,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MAGI2LoadModel",
+      "pos": [
+        490,
+        60
+      ],
+      "size": [
+        360,
+        350
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MAGI2_MODEL",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "MAGI-2 · Load Model",
+      "properties": {
+        "Node name for S&R": "MAGI2LoadModel"
+      },
+      "widgets_values": [
+        "entropack_2b_unified.safetensors",
+        0.0,
+        "Auto (Detect GPU)",
+        0.0,
+        64,
+        1024,
+        true,
+        true,
+        true,
+        "",
+        "Auto",
+        "Auto",
+        false
+      ]
+    },
+    {
+      "id": 8,
+      "type": "MAGI2HardwareAdvisor",
+      "title": "MAGI-2 · Hardware Advisor",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        400,
+        900
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "swap",
+          "type": "MAGI2_SWAP",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "summary",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "tile_size",
+          "type": "INT",
+          "links": null,
+          "slot_index": 2
+        },
+        {
+          "name": "ram_gb",
+          "type": "FLOAT",
+          "links": null,
+          "slot_index": 3
+        },
+        {
+          "name": "vram_cache_gb",
+          "type": "FLOAT",
+          "links": null,
+          "slot_index": 4
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MAGI2HardwareAdvisor"
+      },
+      "widgets_values": [
+        "Balanced (Recommended)",
+        "Auto (Recommend Best)",
+        0.0,
+        0.0,
+        0,
+        0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "MAGI2W4A8DecodeBatch",
+      "pos": [
+        1820,
+        60
+      ],
+      "size": [
+        320,
+        200
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "MAGI2_SAMPLES",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "slot_index": 1,
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "slot_index": 2,
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "MAGI-2 · Decode Batch (All Clips)",
+      "properties": {
+        "Node name for S&R": "MAGI2W4A8DecodeBatch"
+      },
+      "widgets_values": [
+        "turbo_vae",
+        "ear_vae",
+        -1,
+        ""
+      ],
+      "color": "#4c3526",
+      "bgcolor": "#36251b"
+    },
+    {
+      "id": 6,
+      "type": "CreateVideo",
+      "pos": [
+        1820,
+        320
+      ],
+      "size": [
+        320,
+        170
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 6
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 7,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CreateVideo"
+      },
+      "widgets_values": [
+        12.5
+      ]
+    },
+    {
+      "id": 7,
+      "type": "SaveVideo",
+      "pos": [
+        1820,
+        550
+      ],
+      "size": [
+        320,
+        330
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 8
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveVideo"
+      },
+      "widgets_values": [
+        "video/MAGI-2/profile_clips",
+        "mp4",
+        "auto"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "MAGI2CreateExpertsProfile",
+      "pos": [
+        900,
+        60
+      ],
+      "size": [
+        560,
+        760
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MAGI2_MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "samples",
+          "type": "MAGI2_SAMPLES",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "summary",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "MAGI-2 · Create Experts Profile",
+      "properties": {
+        "Node name for S&R": "MAGI2CreateExpertsProfile"
+      },
+      "widgets_values": [
+        "auto",
+        "my_style",
+        "2D anime, clean line art, cel shading, painted background",
+        "realistic live-action film, real people, real places, natural light",
+        "A young woman with long hair walks through a busy market street and looks at the camera. Medium shot.\n---\nA knight in armor runs across a stone bridge and swings a sword. Wide shot, fast movement.\n---\nA small dog plays with a ball in a green garden with trees and a wooden house. Low camera.\n---\nA city street at night in the rain, cars pass, lights shine on the wet road. The camera moves slowly forward.",
+        8,
+        42,
+        "fixed",
+        ""
+      ]
+    },
+    {
+      "id": 9,
+      "type": "MarkdownNote",
+      "pos": [
+        900,
+        -330
+      ],
+      "size": [
+        560,
+        350
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "How to make a profile",
+      "properties": {},
+      "widgets_values": [
+        "**1.** Choose your **EntroPack** model in *Load Model*.\n\n**2.** Write a `file_name`, your `style`, and scenes **without words about style**. Separate the scenes with a line with `---`. Or give the path of a `.txt` file in `scenes_file`.\n\n**3.** Queue. Every scene is made twice, in your style and in the look of `compare_with`. The file goes to `models/magi2-profiles`.\n\n**4.** Look at the clips. When you like your style in them, press **R** and choose the file in *Use Experts Profile*."
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      4,
+      0,
+      "MAGI2_MODEL"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "MAGI2_SAMPLES"
+    ],
+    [
+      5,
+      5,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ],
+    [
+      6,
+      5,
+      1,
+      6,
+      1,
+      "AUDIO"
+    ],
+    [
+      7,
+      5,
+      2,
+      6,
+      2,
+      "FLOAT"
+    ],
+    [
+      8,
+      6,
+      0,
+      7,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.9,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}
