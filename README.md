@@ -57,11 +57,19 @@ python install_entropack.py
 
 ### Per-Expert EntroPack & Mamad Attention (v0.2.18+)
 
-- **Per-Expert EntroPack** (`chunk=32`, `non_moe=8.0b`) gives more bits to the heaviest routed experts and fewer to the rest, cutting routed error vs uniform EntroPack at the same disk size. All 4 validated tiers are on [Hugging Face `main`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main):
-  - `1.8b` (`124 GB`): `python download_models.py --quant entropack-pe-1.8b`
-  - `2.2b` (`147 GB`): `python download_models.py --quant entropack-pe-2.2b`
-  - `3b` (`193 GB`): `python download_models.py --quant entropack-pe-3b`
-  - `3.4b` (`217 GB`): `python download_models.py --quant entropack-pe-3.4b`
+**Per-Expert EntroPack** (`chunk=32`, `non_moe=8.0b`) gives more bits to the heaviest routed experts and fewer to the rest. All 4 validated tiers are on [Hugging Face `main`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main) (4-layer Exp 9 error vs original BF16 across `L02, L10, L20, L36`):
+
+| Model | Size | Video err ↓ | Audio err ↓ | `S0 cos` ↑ | Download |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **Per-Expert `1.8b`** | `124 GB` | `0.1170` | `0.0294` | `0.9940` | `python download_models.py --quant entropack-pe-1.8b` |
+| **Per-Expert `2.2b`** | `147 GB` | `0.0626` | `0.0151` | `0.9973` | `python download_models.py --quant entropack-pe-2.2b` |
+| **Per-Expert `3b`** | `193 GB` | `0.0203` | `0.0053` | `0.9992` | `python download_models.py --quant entropack-pe-3b` |
+| **Per-Expert `3.4b`** | `217 GB` | **`0.0114`** | **`0.0038`** | **`0.9993`** | `python download_models.py --quant entropack-pe-3.4b` |
+| *Uniform EntroPack `2.3b`* | *`149 GB`* | *`0.1065`* | *`0.1065`* | *`0.9698`* | `python download_models.py --quant entropack-2.3b` |
+| *Uniform EntroPack `3.4b`* | *`213 GB`* | *`0.0228`* | *`0.0228`* | *`0.9936`* | `python download_models.py --quant entropack-3.4b` |
+| *Ref: `W4A8` (`gs=64`)* | *`256 GB`* | *`0.0222`* | *`0.0225`* | *`0.9942`* | `python download_models.py --quant w4a8` |
+
+- **Same footprint, much lower error:** Per-Expert `2.2b` (`147 GB`) cuts video error by **41%** and audio error by **7×** vs Uniform `2.3b` (`149 GB`); Per-Expert `3.4b` (`217 GB`) cuts video error in **half** and audio error by **6×** vs Uniform `3.4b` and `W4A8` (`256 GB`). Existing uniform EntroPack checkpoints keep working unchanged.
 - **Optional `INT8 (Fast)` MoE (`MAGI2LoadModel` → `entropack_compute`):** runs EntroPack experts on INT8 Tensor Cores on RTX 40/50 cards.
 - **`Mamad Attention` (new default):** bundles native precompiled CUDA INT8 attention kernels with exact learned sinks from [ComfyUI-MAGI2-Mamad](https://github.com/mamad8c/ComfyUI-MAGI2-Mamad) (`~2.6–2.9×` faster attention on RTX 30/40/50 & A100, Linux & Windows, zero extra installs; auto-falls back to `Flash H8` on other cards). Details, study & benchmarks: [Quantization Study](docs/QUANTIZATION_STUDY.md#per-expert-entropack-4-layer-exp-9-l02-l10-l20-l36-vs-bf16) · [EntroPack Guide](docs/ENTROPACK.md#per-expert-entropack) · [Attention Options](ATTENTION.md).
 
