@@ -137,13 +137,17 @@ Think of a choir: you do not send anybody home, you ask some singers to sing lou
 
 Giving some neurons more strength to steer a model is a known idea from language models. This is our version for the experts of MAGI-2.
 
-## Profile or LoRA?
+## Profile, LoRA or embedding?
 
-| | Experts profile | LoRA |
-| --- | --- | --- |
-| Needs a dataset | No, only words | Yes |
-| Needs training | No | Yes |
-| Can teach something new | **No**, it uses only what MAGI-2 already knows | Yes |
+**A profile is not an embedding.** An embedding changes the text that the model reads. A profile leaves your prompt as it is and changes how strongly the neurons inside the experts work.
+
+| | Experts profile | LoRA | Embedding |
+| --- | --- | --- | --- |
+| What it changes | The strength of neurons in the experts, while the video is made | The weights of the model | The text that goes into the model |
+| Needs a dataset | No, only words | Yes | Yes |
+| What it takes to make one | A calibration, once per style | A training | A training |
+| Needs a word in the prompt | No | Sometimes | Yes |
+| Can teach something new | **No**, it uses only what MAGI-2 already knows | Yes | Very little |
 
 ## Limits
 
