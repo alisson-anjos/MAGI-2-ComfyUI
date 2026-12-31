@@ -30,7 +30,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
    | `anime.safetensors` | 2D anime with clean lines |
    | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
-   > **Known problem with `realism`:** at `strength` 1 in all steps it can damage fine texture. In our 15 second test, feathers, rock and clouds were smeared, and the same video without a profile was clean. If your prompt already asks for a realistic look, leave this profile off. Version 0.2.21 changes how a profile is applied to prevent this: neurons that have nothing to do with the style keep their strength. We are still comparing it in videos.
+   > **Update to 0.2.21 or newer.** Before it, `realism` at `strength` 1 could smear feathers, rock and clouds. In our 15 second test the new version removed the stains and brought the detail back; fine detail such as feathers can still be a little softer than without a profile. For the cleanest texture set `last_step` to 4 of 8 steps, or leave `realism` off if your prompt already asks for a realistic look.
 
 2. Open [`t2v_experts_profile.json`](../examples/t2v_experts_profile.json).
 3. Choose your model in *Load Model*.
