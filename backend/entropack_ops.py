@@ -57,6 +57,7 @@ def is_entropack_dir(path: str | Path) -> bool:
 def _patch_entropack_device_caps() -> None:
     """Compat shim for PyTorch < 2.10 where _CudaDeviceProperties lacks max_threads_per_block."""
     try:
+        _restore_numpy_bool()
         from entropack.backends.cuda import device as ep_dev  # type: ignore
     except Exception:
         return
@@ -100,8 +101,18 @@ def _patch_entropack_device_caps() -> None:
     ep_dev.caps = _safe_caps
 
 
+def _restore_numpy_bool() -> None:
+    """CuPy cannot start when another custom node replaced ``numpy.bool`` with Python's own bool, as old fixes for
+    NumPy 1 do: NumPy then calls the type "bool8", a name it no longer knows."""
+    import numpy
+
+    if numpy.bool_ is not getattr(numpy, "bool", numpy.bool_) and numpy.lib.NumpyVersion(numpy.__version__) >= "2.0.0":
+        numpy.bool = numpy.bool_
+
+
 def _import_entropack():
     try:
+        _restore_numpy_bool()
         import entropack as ep  # type: ignore
 
         _patch_entropack_device_caps()

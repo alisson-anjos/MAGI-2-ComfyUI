@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -456,3 +459,14 @@ def test_cache_budget_rechecked_on_every_run(tmp_path, monkeypatch):
         wrapper = run(free * gib, requested)
         assert wrapper.reader.ram_cache_bytes == expected * gib
         wrapper.close()
+
+
+def test_entropack_loads_when_another_node_replaced_numpy_bool():
+    pytest.importorskip("cupy")
+    pytest.importorskip("entropack")
+    code = ("import numpy as np; np.bool = bool\n"
+            "from backend.entropack_ops import _import_entropack\n"
+            "_import_entropack(); import cupy; assert str(np.dtype('?')) == 'bool'")
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-800:]
