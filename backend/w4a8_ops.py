@@ -2220,7 +2220,6 @@ class StreamingMagi2Wrapper:
                         num_experts=moe_mod.num_experts,
                         top_k=moe_mod.top_k,
                         swiglu_fn=_swiglu7_fast,
-                        change=self._change,
                     ).to(x.dtype)
 
                 moe._experts = self._with_profile(_prog_experts, layer_idx, moe)
