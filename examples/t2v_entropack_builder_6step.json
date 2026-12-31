@@ -1,5 +1,5 @@
 {
-  "last_node_id": 12,
+  "last_node_id": 13,
   "last_link_id": 11,
   "nodes": [
     {
@@ -592,6 +592,30 @@
       "properties": {},
       "widgets_values": [
         "Visual quality is unknown until you generate samples. The preview estimates file size and average bits per weight. Neither predicts how your video will look.\n\nEdge-Protected gives priority to early and late layers based on a heuristic. To evaluate your mix, compare short clips using the same prompt, seed, resolution and sampler settings as a reference model."
+      ],
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 13,
+      "type": "MarkdownNote",
+      "pos": [
+        1350,
+        -280
+      ],
+      "size": [
+        420,
+        270
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Euler or UniPC2: ghosting",
+      "properties": {},
+      "widgets_values": [
+        "**UniPC2 can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps.\n\nIf you see it, set `sampler_name` to `euler`. In our fight scene with 4 steps and this DMD2 LoRA, `euler` was much cleaner.\n\n**EntroPack 1.7b:** use 720p or larger. Smaller videos show many artifacts."
       ],
       "color": "#432",
       "bgcolor": "#653"

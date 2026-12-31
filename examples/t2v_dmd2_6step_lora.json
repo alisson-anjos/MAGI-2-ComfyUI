@@ -1,5 +1,5 @@
 {
-  "last_node_id": 9,
+  "last_node_id": 10,
   "last_link_id": 11,
   "nodes": [
     {
@@ -492,6 +492,30 @@
         "mp4",
         "auto"
       ]
+    },
+    {
+      "id": 10,
+      "type": "MarkdownNote",
+      "pos": [
+        1350,
+        -220
+      ],
+      "size": [
+        420,
+        210
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Euler or UniPC2: ghosting",
+      "properties": {},
+      "widgets_values": [
+        "**UniPC2 can cause ghosting:** doubled or smeared arms, legs and bodies, mostly in fast motion and with few steps.\n\nIf you see it, set `sampler_name` to `euler`. In our fight scene with 4 steps and this DMD2 LoRA, `euler` was much cleaner."
+      ],
+      "color": "#432",
+      "bgcolor": "#653"
     }
   ],
   "links": [

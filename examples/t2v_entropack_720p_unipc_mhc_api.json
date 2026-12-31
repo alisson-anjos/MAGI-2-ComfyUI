@@ -53,7 +53,7 @@
       ],
       "seed": 42,
       "steps": 8,
-      "sampler_name": "unipc2_bh2_logsnr",
+      "sampler_name": "euler",
       "scheduler": "magi2_shifted",
       "speed_mode": "mHC Cache (EntroPack, experimental)",
       "live_metrics": true,
@@ -107,7 +107,7 @@
         "6",
         0
       ],
-      "filename_prefix": "video/MAGI-2/t2v_entropack_720p_unipc_mhc",
+      "filename_prefix": "video/MAGI-2/t2v_entropack_720p_mhc",
       "format": "mp4",
       "codec": "auto"
     }
