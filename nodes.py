@@ -1023,6 +1023,10 @@ class MAGI2LoadModel:
                     "tooltip": "Only for the QTIP versions, when you make several videos in a row. The experts in RAM stay there, locked, after a video: "
                                "the next one starts sooner. That RAM is not free for other programs until you make a video with this off or restart ComfyUI.",
                 }),
+                "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)"], {
+                    "default": "BF16 (Exact)", "advanced": True,
+                    "tooltip": "EntroPack MoE compute precision. BF16 (Exact) keeps exact 16-bit MoE math; INT8 (Fast) uses Hadamard-256 INT8 Tensor Core kernels (RTX 40/50) for 5-8x faster MoE compute and lower VRAM on long/high-res videos. Falls back to BF16 automatically if unsupported.",
+                }),
             },
         }
 
@@ -1063,6 +1067,7 @@ class MAGI2LoadModel:
         progressive_experts_dir: str = "Auto",
         progressive_bpw: str = "Auto",
         keep_in_ram: bool = False,
+        entropack_compute: str = "BF16 (Exact)",
     ):
         from .backend.advisor import automatic_ram_gb
         from .backend.pipeline import SwapConfig
@@ -1089,6 +1094,7 @@ class MAGI2LoadModel:
             vram_cache_gb=float(vram_cache_gb),
             direct_io=bool(direct_io),
             keep_in_ram=bool(keep_in_ram),
+            entropack_compute=str(entropack_compute or "BF16 (Exact)"),
         )
         return ({
             "model_path": model_path,

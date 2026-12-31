@@ -128,6 +128,7 @@ class DynamicEntroPackSlabReader:
         prefetch_ahead: int = 16,
         enable_ping_pong: bool = True,
         direct_io: bool = True,
+        entropack_compute: str = "BF16 (Exact)",
     ) -> None:
         from .entropack_ops import EntroPackSlabReader
 
@@ -167,6 +168,7 @@ class DynamicEntroPackSlabReader:
                 prefetch_ahead=prefetch_ahead,
                 enable_ping_pong=enable_ping_pong,
                 direct_io=direct_io,
+                entropack_compute=entropack_compute,
             )
             for tp in resolved_paths
         ]
@@ -214,6 +216,8 @@ class DynamicEntroPackSlabReader:
         self.tier_picks: list[int] = [0] * len(readers)
         self._grouped_mm = ref._grouped_mm
         self._build_tile_table = ref._build_tile_table
+        self._use_int8 = getattr(ref, "_use_int8", False)
+        self._h16 = getattr(ref, "_h16", None)
 
     @property
     def _ram_used(self) -> int:
@@ -397,6 +401,20 @@ class DynamicEntroPackSlabReader:
             self.readers[ti].prefetch_slabs(keys)
 
         _max_slab_toks = 131072
+        use_int8_layer = (
+            bool(getattr(self, "_use_int8", False))
+            and getattr(self, "_h16", None) is not None
+            and getattr(self, "_build_tile_table", None) is not None
+            and (D % 256 == 0)
+            and (d_expert % 256 == 0)
+            and (D % 128 == 0)
+        )
+        rounded_heads: dict[int, tuple[Tensor, Tensor]] = {}
+        if use_int8_layer:
+            from . import int8_experts as _i8e
+        else:
+            _i8e = None
+
         for (gu_key, dn_key, pos, slab_toks, slab_wts, slab_counts), ti in zip(active_jobs, chosen_tiers):
             reader = self.readers[ti]
             xh = x_heads[pos]
@@ -405,7 +423,50 @@ class DynamicEntroPackSlabReader:
             w_dn = reader.decode_slab_gpu(dn_key, role="dn").reshape(cs, D, d_expert)
 
             slab_tok_total = int(slab_toks.numel())
-            if self._grouped_mm is not None and self._build_tile_table is not None:
+            if use_int8_layer and _i8e is not None and self._h16 is not None and self._build_tile_table is not None:
+                x_pair = rounded_heads.get(pos)
+                if x_pair is None:
+                    x_pair = _i8e.round_rows(xh, self._h16)
+                    rounded_heads[pos] = x_pair
+                x_i8, x_sc = x_pair
+                w_gu_i8, gu_sc = _i8e.rotate_quant_weights(w_gu, self._h16)
+                w_dn_i8, dn_sc = _i8e.rotate_quant_weights(w_dn, self._h16)
+                del w_gu, w_dn
+                if slab_tok_total <= _max_slab_toks:
+                    tab, bm = self._build_tile_table(slab_counts, self.device)
+                    hid = _i8e.hidden(x_i8, x_sc, slab_toks.int(), w_gu_i8, gu_sc, tab, bm)
+                    hid_i8, hid_sc = _i8e.round_rows(hid, self._h16)
+                    del hid
+                    slab_out = _i8e.output(hid_i8, hid_sc, w_dn_i8, dn_sc, tab, bm)
+                    out[:, h].index_add_(0, slab_toks, slab_out.float() * slab_wts[:, None])
+                    del hid_i8, hid_sc, slab_out
+                else:
+                    e_off = 0
+                    tok_off = 0
+                    while e_off < cs:
+                        e_end = e_off
+                        c_tot = 0
+                        while e_end < cs and (e_end == e_off or c_tot + slab_counts[e_end] <= _max_slab_toks):
+                            c_tot += slab_counts[e_end]
+                            e_end += 1
+                        if c_tot > 0:
+                            c_toks = slab_toks[tok_off : tok_off + c_tot]
+                            c_wts = slab_wts[tok_off : tok_off + c_tot]
+                            tab, bm = self._build_tile_table(slab_counts[e_off:e_end], self.device)
+                            hid = _i8e.hidden(
+                                x_i8, x_sc, c_toks.int(), w_gu_i8[e_off:e_end], gu_sc[e_off:e_end], tab, bm
+                            )
+                            hid_i8, hid_sc = _i8e.round_rows(hid, self._h16)
+                            del hid
+                            c_out = _i8e.output(
+                                hid_i8, hid_sc, w_dn_i8[e_off:e_end], dn_sc[e_off:e_end], tab, bm
+                            )
+                            out[:, h].index_add_(0, c_toks, c_out.float() * c_wts[:, None])
+                            del hid_i8, hid_sc, c_out
+                            tok_off += c_tot
+                        e_off = e_end
+                del w_gu_i8, gu_sc, w_dn_i8, dn_sc
+            elif self._grouped_mm is not None and self._build_tile_table is not None:
                 if slab_tok_total <= _max_slab_toks:
                     slab_in = xh.index_select(0, slab_toks)
                     tab, bm = self._build_tile_table(slab_counts, self.device)
@@ -448,6 +509,7 @@ class DynamicEntroPackSlabReader:
                         off += n
                 out[:, h].index_add_(0, slab_toks, slab_out.float() * slab_wts[:, None])
                 del slab_in, slab_out
-            del w_gu, w_dn
+            if not use_int8_layer:
+                del w_gu, w_dn
 
         return out

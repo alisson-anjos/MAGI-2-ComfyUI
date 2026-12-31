@@ -67,6 +67,7 @@ class SwapConfig:
     vram_cache_gb: float = 0.0
     direct_io: bool = True
     keep_in_ram: bool = False
+    entropack_compute: str = "BF16 (Exact)"
 
 
 NATIVE_CONFIG = Path(__file__).resolve().parent / "native" / "magi2.json"
@@ -1365,6 +1366,7 @@ def sample_latents(
             show_simulations=bool(show_simulations),
             sim_cb=sim_cb,
             direct_io=swap.direct_io,
+            entropack_compute=swap.entropack_compute,
         )
         if cache_mode == "mHC Cache":
             wrapper.stream_cache = mhc_cache.StreamCache(eff_steps)
