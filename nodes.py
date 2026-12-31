@@ -1931,7 +1931,7 @@ class MAGI2UseExpertsProfile:
                 }),
                 "last_step": ("INT", {
                     "default": 0, "min": 0, "max": 64,
-                    "tooltip": "The profile stops after this step. 0 = use it in all steps. With 8 steps, 4 = only the first half: the other steps are a little faster.",
+                    "tooltip": "The profile stops after this step. 0 = use it in all steps. With 8 steps, 4 gave almost the same style in our tests, and the other steps are a little faster. 2 was not enough.",
                 }),
             },
         }

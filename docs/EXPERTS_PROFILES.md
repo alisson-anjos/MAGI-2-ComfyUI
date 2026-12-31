@@ -2,6 +2,8 @@
 
 [Back to the README](../README.md)
 
+**In short: it finds which parts of the experts work more for each style, and turns them up.**
+
 An experts profile is a small file that pushes MAGI-2 toward a style, such as anime. The model stays as it is: nothing is trained, converted or removed. You need no style word in the prompt.
 
 <p align="center">
@@ -42,7 +44,18 @@ In your own workflow, put **Use Experts Profile** between *Load Model* and *Samp
 | `1.5` to `2` | Stronger, with more contrast |
 | below `0` | Away from the style |
 
-`first_step` and `last_step` choose the steps that use the profile. Leave them at 1 and 0 to use it in all steps.
+### Only in the first steps
+
+The first steps decide most of the style. `last_step` stops the profile early; 0 uses it in all steps.
+
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_steps.mp4"><img src="../assets/samples/experts_profile_steps.jpg" width="100%" alt="Four scenes, from top to bottom: no profile, profile in steps 1 to 2, in steps 1 to 4, and in all 8 steps"></a>
+  <br><a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_steps.mp4"><strong>Play the video</strong></a>
+</p>
+
+*From top to bottom: no profile, only steps 1 and 2, steps 1 to 4, all 8 steps. EntroPack 1.7b, same prompt and seed.*
+
+With 8 steps, **`last_step` 4 gave almost the same style as all steps** in these four scenes. With 2 the picture stayed realistic. The steps without the profile run at the normal speed.
 
 ### One file for all EntroPack sizes
 
@@ -73,7 +86,7 @@ The **per-expert** EntroPacks (`entropack_perexpert_*`) keep the experts in anot
 4. **Look at the clips it made.** The first half shows your style. If they do not look like the style you want, describe it better and make the file again.
 5. Press **R** and choose the file in *Use Experts Profile*.
 
-You do this once per style. After that you only need the file, and you can share it.
+This is a **calibration**, not a training, but it can take a while: 23 minutes on an RTX 5090 with EntroPack 3.4b, longer on a slower PC. You do it once per style. After that you only need the file, and you can share it.
 
 ### Your own scenes
 
@@ -137,13 +150,17 @@ Think of a choir: you do not send anybody home, you ask some singers to sing lou
 
 Giving some neurons more strength to steer a model is a known idea from language models. This is our version for the experts of MAGI-2.
 
-## Profile or LoRA?
+## Profile, LoRA or embedding?
 
-| | Experts profile | LoRA |
-| --- | --- | --- |
-| Needs a dataset | No, only words | Yes |
-| Needs training | No | Yes |
-| Can teach something new | **No**, it uses only what MAGI-2 already knows | Yes |
+**A profile is not an embedding.** An embedding changes the text that the model reads. A profile leaves your prompt as it is and changes how strongly the neurons inside the experts work.
+
+| | Experts profile | LoRA | Embedding |
+| --- | --- | --- | --- |
+| What it changes | The strength of neurons in the experts, while the video is made | The weights of the model | The text that goes into the model |
+| Needs a dataset | No, only words | Yes | Yes |
+| What it takes to make one | A calibration, once per style | A training | A training |
+| Needs a word in the prompt | No | Sometimes | Yes |
+| Can teach something new | **No**, it uses only what MAGI-2 already knows | Yes | Very little |
 
 ## Limits
 
