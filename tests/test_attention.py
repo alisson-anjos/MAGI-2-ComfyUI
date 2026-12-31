@@ -67,8 +67,16 @@ class AttentionTests(unittest.TestCase):
             scores = x @ keys.repeat_interleave(8, 0).transpose(1, 2) / math.sqrt(128)
             prob = torch.cat((scores, sinks[:, None, None].expand(-1, n, 1)), -1).softmax(-1)
             ref = (prob[:, :, :-1] @ values.repeat_interleave(8, 0)).transpose(0, 1)
-            for mode, tol in [("Flash H8", .008), ("SageAttention", .07), ("Sol Sparse", .04)]:
+            for mode, tol in [("Flash H8", .008), ("Mamad INT8", .03), ("INT8 Attention", .08), ("SageAttention", .07), ("Sol Sparse", .04)]:
                 with self.subTest(n=n, mode=mode):
+                    if mode == "Mamad INT8":
+                        from backend import mamad_attention
+                        if not mamad_attention.usable(q.device):
+                            self.skipTest("Mamad INT8 requires RTX 30/40/50 or A100")
+                    if mode == "INT8 Attention":
+                        from backend import int8_attention
+                        if not int8_attention.usable(q.device):
+                            self.skipTest("INT8 Attention requires sm_80+ with Triton")
                     if mode == "SageAttention" and importlib.util.find_spec("sageattention") is None:
                         self.skipTest("sageattention not installed")
                     if mode == "Sol Sparse" and not sol_sparse_available(q):
