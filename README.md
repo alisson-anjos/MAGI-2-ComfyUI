@@ -63,6 +63,10 @@ We tested this setup on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames,
 
 Not sure about the settings? In *MAGI-2 · Hardware Advisor*, on the left of every workflow, press **Apply to MAGI-2 Nodes**. It fills in what fits your PC.
 
+### Optional EntroPack mHC Cache
+
+For one clip with 8 or more steps, try **mHC Cache (EntroPack, experimental)** in `speed_mode`. Use UniPC2 BH2 + LogSNR or shifted Euler, turn Grow off and disconnect LoRAs. The [720p comparison](docs/BENCHMARKS.md#experimental-mhc-cache-for-entropack) took 12.6% less sampling time with 8 steps. Fast motion may look softer. Exact remains the default.
+
 ## Workflows
 
 | I want to | Open |

@@ -1090,6 +1090,8 @@ class EntroPackMagi2Wrapper:
     Leaves ``w4a8_ops.py`` completely untouched so QTIP/W4A8/Ternary paths stay unchanged.
     """
 
+    stream_cache = None
+
     def __init__(
         self,
         model: torch.nn.Module,
@@ -1258,7 +1260,8 @@ class EntroPackMagi2Wrapper:
 
         last_layer.set(li == len(self.model.block.layers) - 1)
 
-        if not self.reader.begin_layer(li) and li + 1 in self._layer_logical:
+        skip_ahead = self.stream_cache is not None and self.stream_cache.replay and li == 0
+        if not skip_ahead and not self.reader.begin_layer(li) and li + 1 in self._layer_logical:
             self.reader.prefetch_layer_slabs(li + 1, max_slabs=2)
 
         for logical in self._layer_logical.get(li, ()):
@@ -1346,6 +1349,17 @@ class EntroPackMagi2Wrapper:
                 def _wrapped(*args, **kwargs):
                     if self.interrupt_cb is not None:
                         self.interrupt_cb()
+                    cache = self.stream_cache
+                    middle = 0 < idx < total - 1
+                    if cache is not None and idx == 0:
+                        cache.begin(self._step_idx)
+                    if cache is not None and cache.replay and middle:
+                        if idx == 1:
+                            cache.transform(args[0])
+                            print(f"[MAGI2-EntroPack] mHC Cache step {self._step_idx + 1}: reused {total - 2} layers", flush=True)
+                        if self.layer_progress_cb is not None:
+                            self.layer_progress_cb(idx + 1, total)
+                        return args[0]
                     if idx == 0:
                         self.reader.prefetch_next_step = self._step_idx + 1 < self.total_steps
                     if self.telemetry.enabled and idx == 0:
@@ -1357,7 +1371,15 @@ class EntroPackMagi2Wrapper:
                         self._layer_ssd_bytes = 0
                     self._load_layer(idx)
                     try:
-                        res = fn(*args, **kwargs)
+                        if cache is not None and cache.capture and middle:
+                            if idx == 1:
+                                cache.start(args[0])
+                            with cache.track(self.model.block.layers[idx]):
+                                res = fn(*args, **kwargs)
+                            if idx == total - 2:
+                                cache.finish(self._step_idx, res)
+                        else:
+                            res = fn(*args, **kwargs)
                     finally:
                         self._unload_layer(idx)
                     if self.telemetry.enabled:
@@ -1424,5 +1446,7 @@ class EntroPackMagi2Wrapper:
         self.token_chunk = max(256, int(tokens))
 
     def close(self) -> None:
+        if self.stream_cache is not None:
+            self.stream_cache.clear()
         self._lora_map.clear()
         self.reader.close()

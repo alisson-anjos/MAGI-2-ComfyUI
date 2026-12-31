@@ -156,3 +156,36 @@ On an RTX 4090 (`96 GB PC`, `896×512 65f`, `8 steps`), `enlarge_picture` takes 
 > **Batch `O_DIRECT` v2 + cross-layer head-0 prefetch:** 12 threads with 1 unified barrier per MoE head and CUDA Event ping-pong sync lifts measured streaming throughput from **`4.04 GiB/s` (`1,689 ms/layer`) → `5.10 GiB/s` (`1,337 ms` per 6.82 GiB MoE layer)**, bit-exact (`torch.equal=True`).
 >
 > **GPU Triton grouped MoE compute:** **`133.0 ms/layer`** (`8.31 ms/head`) on the full `17,079`-token sequence (**`18.72×`** faster than per-expert calls; bit-exact unpack `max_diff = 0.000000`).
+
+## Experimental mHC cache for EntroPack
+
+In **MAGI-2 · Sampler**, select **mHC Cache (EntroPack, experimental)** under
+`speed_mode`. Use one clip, at least 8 steps, Euler or `unipc2_bh2_logsnr`, `magi2_shifted`, default
+shifts (7 and 3), Grow off and no LoRA, custom sigmas or Long Video.
+
+Inspired by [LiteCa](https://arxiv.org/abs/2612.06318), this MAGI-2 experiment
+uses the model’s manifold-constrained hyper-connections (mHC). On a capture step it composes the middle
+layers' mixing matrices and stores their combined additive contribution.
+On the next step it applies that cached transform to the current first-layer
+output and runs the final layer normally. This costs about 47 MiB of extra
+VRAM per 1,000 padded tokens. A missing capture forces a full pass.
+
+For 16 steps the cache is used on steps 5, 7, 9, 11 and 13. A synthetic
+40-layer test counted 450 layer loads versus 640 for Exact. Physical SSD
+reads and generation time depend on prefetch, memory residency and routing.
+
+### UniPC2 BH2 + LogSNR with 8 steps
+
+One paired run on an RTX 5090 using EntroPack 1.7b, 1280×720, 25 frames,
+12.5 fps, seed 42, 18 GiB of RAM cache and 6 GiB of VRAM cache.
+The scene shows a fox walking in snow. Step 5 reused the 38 middle layers.
+
+| Mode | Sampling time | Process reads | Peak VRAM |
+| --- | ---: | ---: | ---: |
+| Exact | 211.3 s | 722.5 GB | 15.18 GiB |
+| mHC Cache | 184.7 s | 635.3 GB | 16.34 GiB |
+
+Sampling took 12.6% less time and Linux `/proc/self/io` reported 12.1%
+fewer bytes read. Timings exclude prompt encoding and decoding. Motion
+changed slightly, with more blur around the paws in some frames. Compare
+against Exact with your own prompt and seed before choosing this mode.

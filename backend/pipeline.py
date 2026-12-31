@@ -1259,6 +1259,9 @@ def sample_latents(
     from .entropack_ops import EntroPackMagi2Wrapper, is_entropack_dir
 
     _is_ep = is_entropack_dir(model_path)
+    if cache_mode == "mHC Cache":
+        if not _is_ep or not use_native or batch_n != 1 or small_steps or loras or eff_steps < 8:
+            raise ValueError("mHC Cache requires EntroPack, default shifted Euler or UniPC2 BH2 LogSNR, 8+ steps, one clip, Grow off and no LoRA.")
     if show_simulations and sim_cb is not None and not _is_ep:
         import os
         import time as _time
@@ -1351,6 +1354,9 @@ def sample_latents(
             sim_cb=sim_cb,
             direct_io=swap.direct_io,
         )
+        if cache_mode == "mHC Cache":
+            from .mhc_cache import StreamCache
+            wrapper.stream_cache = StreamCache(eff_steps)
     else:
         wrapper = StreamingMagi2Wrapper(
             model,
@@ -1543,6 +1549,8 @@ def sample_latents(
         print(f"[MAGI2-W4A8] {batch_n} clips in one pass, {tokens} tokens" + ("" if on_card else f", {state_gb:.0f} GB of working memory in RAM"), flush=True)
     elif auto and device.type == "cuda":
         tokens = max(seq_lens)
+        if cache_mode == "mHC Cache":
+            free_gb -= tokens * (24576 * 2 + 64) / 2**30
         fitting = cache_that_fits(vram_cache_gb, free_gb, tokens, batch_n)
         in_ram = batch_n == 1 and cache_mode == "Off (Exact)" and (memory_needed(tokens) > free_gb or local is not None)
         if in_ram:

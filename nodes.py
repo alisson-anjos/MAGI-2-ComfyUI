@@ -935,6 +935,7 @@ _SPEED_TO_CACHE_MODE = {
     "Balanced (1.5x)": "Expert Reuse (1.5x, Live Attn)",
     "Fast (1.5x)": "Fast (1.5x)",
     "Turbo (1.9x)": "Turbo (1.9x)",
+    "mHC Cache (EntroPack, experimental)": "mHC Cache",
 }
 _SPEED_MODES = list(_SPEED_TO_CACHE_MODE.keys())
 
@@ -1215,7 +1216,7 @@ class MAGI2Sampler:
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",
-                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache.",
+                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache. mHC Cache approximates middle layers on alternate steps. EntroPack only, Euler or UniPC2 BH2 LogSNR, one clip, Grow off, no LoRA. Quality may change.",
                 }),
             },
             "optional": {
