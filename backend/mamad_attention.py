@@ -313,6 +313,34 @@ def _pack_qkv_triton(q: Tensor, k: Tensor, v: Tensor, valid: int) -> tuple[Tenso
     return q_i8, sq, k_i8, sk, v_i8, sv
 
 
+def _run_group(
+    mod: _CudaModule,
+    kernel: str,
+    threads: int,
+    smem: int,
+    q_slice: Tensor,
+    k_slice: Tensor,
+    v_slice: Tensor,
+    sinks_slice: Tensor,
+    valid: int,
+    empty_gate: Tensor,
+) -> Tensor:
+    """Pack and attend one slice of KV heads ([S, h, 128] x [S, g, 128]) -> [h, valid, 128]."""
+    _, h, _ = q_slice.shape
+    _, g, _ = k_slice.shape
+    packed = (
+        _pack_qkv_triton(q_slice, k_slice, v_slice, valid)
+        if triton is not None
+        else _pack_qkv_pytorch(q_slice, k_slice, v_slice, valid)
+    )
+    y_htd = torch.empty((h, valid, 128), dtype=torch.bfloat16, device=q_slice.device)
+    mod(kernel, h * _cdiv(valid, 128), threads, smem, *packed, sinks_slice, empty_gate, y_htd, valid, h, h // g)
+    return y_htd
+
+
+_CHUNK_THRESHOLD = 2_000_000
+
+
 def attention(
     q: Tensor,
     k: Tensor,
@@ -321,7 +349,12 @@ def attention(
     valid: int,
     out: Tensor | None = None,
 ) -> Tensor:
-    """Run Mamad's precompiled INT8 Tensor Core GQA attention on MAGI-2 [S, H, 128] tensors."""
+    """Run Mamad's precompiled INT8 Tensor Core GQA attention on MAGI-2 [S, H, 128] tensors.
+
+    For large sequences (e.g. 720p / 10-20 s), processes one KV group (8 query heads) at a time
+    just like Flash H8 / SageAttention, cutting temporary VRAM by 8x (~4.6 GiB -> ~0.57 GiB at
+    172k tokens) so 24-32 GB cards never spill into slow WDDM/WSL2 shared system memory.
+    """
     if not usable(q.device):
         raise RuntimeError("Mamad INT8 attention requires an NVIDIA RTX 30/40/50 or A100 GPU.")
     _, H, D = q.shape
@@ -330,14 +363,27 @@ def attention(
         raise ValueError(f"Mamad INT8 attention requires D=128 and H % G == 0 (got H={H}, G={G}, D={D})")
 
     mod, kernel, threads, smem = _load_module(q.device)
-    packed = _pack_qkv_triton(q, k, v, valid) if triton is not None else _pack_qkv_pytorch(q, k, v, valid)
     sinks_f = sinks.float().contiguous()
     empty_gate = torch.empty(0, device=q.device)
-    y_htd = torch.empty((H, valid, 128), dtype=torch.bfloat16, device=q.device)
-    mod(kernel, H * _cdiv(valid, 128), threads, smem, *packed, sinks_f, empty_gate, y_htd, valid, H, H // G)
-
     result = torch.empty_like(q) if out is None else out
-    result[:valid].copy_(y_htd.transpose(0, 1))
+
+    # Chunk by KV head groups when full-head temp buffers (q_i8 + y_htd) would exceed ~0.5 GiB.
+    repeat = H // G
+    if G > 1 and H * valid > _CHUNK_THRESHOLD:
+        for g in range(G):
+            q_lo, q_hi = g * repeat, (g + 1) * repeat
+            y_htd = _run_group(
+                mod, kernel, threads, smem,
+                q[:, q_lo:q_hi], k[:, g:g + 1], v[:, g:g + 1],
+                sinks_f[q_lo:q_hi].contiguous(), valid, empty_gate,
+            )
+            result[:valid, q_lo:q_hi].copy_(y_htd.transpose(0, 1))
+            del y_htd
+    else:
+        y_htd = _run_group(mod, kernel, threads, smem, q, k, v, sinks_f, valid, empty_gate)
+        result[:valid].copy_(y_htd.transpose(0, 1))
+        del y_htd
+
     if valid < result.shape[0]:
         result[valid:].zero_()
     return result

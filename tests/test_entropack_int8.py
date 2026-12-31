@@ -98,3 +98,32 @@ def test_mamad_attention_exposed_in_samplers_and_cpu_guard():
     for cubin in ("attn.cubin", "attn.sm86.cubin", "attn.sm80.cubin"):
         p = ROOT / "backend" / "mamad_attn" / cubin
         assert p.is_file() and p.read_bytes()[:4] == b"\x7fELF", f"Missing/invalid {p}"
+
+
+def test_mamad_attention_chunks_kv_groups_for_long_sequences(monkeypatch):
+    sys.path.insert(0, str(ROOT))
+    import torch
+    from backend import mamad_attention
+
+    calls = []
+
+    def fake_run_group(mod, kernel, threads, smem, q_s, k_s, v_s, sinks_s, valid, empty_gate):
+        calls.append((q_s.shape, k_s.shape, sinks_s.shape, valid))
+        return (q_s[:valid] + 1.0).transpose(0, 1).contiguous()
+
+    monkeypatch.setattr(mamad_attention, "usable", lambda dev: True)
+    monkeypatch.setattr(mamad_attention, "_load_module", lambda dev: (None, "attend", 256, 0))
+    monkeypatch.setattr(mamad_attention, "_run_group", fake_run_group)
+
+    monkeypatch.setattr(mamad_attention, "_CHUNK_THRESHOLD", 256)
+    q = torch.randn(40, 16, 128, dtype=torch.bfloat16)
+    k = torch.randn(40, 2, 128, dtype=torch.bfloat16)
+    v = torch.randn(40, 2, 128, dtype=torch.bfloat16)
+    sinks = torch.zeros(16, dtype=torch.float32)
+    q_ref = q.clone()
+    out = mamad_attention.attention(q, k, v, sinks, valid=32, out=q)  # in-place over_queries=True
+    assert out is q
+    assert len(calls) == 2
+    assert all(c == ((40, 8, 128), (40, 1, 128), (8,), 32) for c in calls)
+    assert torch.allclose(out[:32], q_ref[:32] + 1.0)
+    assert torch.equal(out[32:], torch.zeros_like(out[32:]))
