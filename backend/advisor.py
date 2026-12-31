@@ -290,7 +290,21 @@ def _pick_quant(hw: dict[str, Any], goal: str, model_choice: str) -> str:
     small = 0.0 < ram < 50.0 or (0.0 < vram < 20.0 and 0.0 < ram < 100.0)
     best = "QTIP-1.5-Mix (~105 GB)" if small else "QTIP 2-bit (~128 GB)"
     installed = [str(m).lower() for m in (hw.get("installed_models") or [])]
-    order = [best, "QTIP 2-bit (~128 GB)", "QTIP-1.5-Mix (~105 GB)", "W4A8 int (~256 GB)"]
+    order = [
+        best,
+        "QTIP 2-bit (~128 GB)",
+        "QTIP-1.5-Mix (~105 GB)",
+        "W4A8 int (~256 GB)",
+        "EntroPack Per-Expert 3.4b (~217 GB)",
+        "EntroPack Per-Expert 3b (~193 GB)",
+        "EntroPack Per-Expert 2.2b (~147 GB)",
+        "EntroPack Per-Expert 1.8b (~124 GB)",
+        "EntroPack 3.4b (~212 GB, exp)",
+        "EntroPack 3b (~188 GB, exp)",
+        "EntroPack 2.3b (~148 GB, exp)",
+        "EntroPack 2b (~131 GB, exp)",
+        "EntroPack 1.7b (~113 GB, exp)",
+    ]
     # Never Ternary: QTIP-1.5-Mix is smaller and keeps more detail. It can still be chosen by hand.
     for name in order:
         if any(_QUANT_INFO[name]["folder"] in m or _QUANT_INFO[name]["key"] in m for m in installed):
@@ -364,12 +378,15 @@ def recommend_config(
         experts_per_batch, token_chunk = 64 if vram_gb < 28.0 else 128, 1024
     if goal == "720p HD (1280x720)":
         width, height = 1280, 720
-        attention_backend = "Flash H8"
+        attention_backend = "Mamad Attention" if _supports_mamad_gpu(str(hw.get("gpu_name", ""))) else "Flash H8"
         if 0.0 < vram_gb < 12.0:
             warnings.append("1280x720 on <12 GB VRAM may be slow or OOM; 640x352 or 896x512 is safer.")
     else:
         width, height = (896, 512) if (vram_gb >= 28.0 and goal == "Balanced (Recommended)") else (640, 352)
-        attention_backend = "Flash H8" if vram_gb < 24.0 else "Default"
+        if _supports_mamad_gpu(str(hw.get("gpu_name", ""))):
+            attention_backend = "Mamad Attention"
+        else:
+            attention_backend = "Flash H8" if vram_gb < 24.0 else "Default"
 
     installed_models = list(hw.get("installed_models") or [])
     installed_loras = list(hw.get("installed_loras") or [])
@@ -394,6 +411,11 @@ def recommend_config(
     if 0.0 < disk_free < q_size_gb + 20.0 and not model_installed:
         warnings.append(f"Low free disk ({disk_free:.0f} GiB) for {picked_quant} + ~20 GiB aux models.")
 
+    is_entropack = qinfo["key"].startswith("entropack")
+    entropack_compute = (
+        "INT8 (Fast)" if (is_entropack and _supports_int8_moe_gpu(str(hw.get("gpu_name", "")))) else "BF16 (Exact)"
+    )
+
     rec = {
         "goal": goal,
         "model_choice": model_choice,
@@ -413,6 +435,7 @@ def recommend_config(
         "prefetch": True,
         "fast_grouped_mm": True,
         "direct_io": True,
+        "entropack_compute": entropack_compute,
         "attention_backend": attention_backend,
         "tile_size": int(tile_size),
         "width": int(width),
@@ -426,11 +449,12 @@ def recommend_config(
         "warnings": warnings,
     }
 
+    ep_compute_note = f", entropack_compute={entropack_compute}" if is_entropack else ""
     lines = [
         f"MAGI-2 Hardware Advisor — {hw.get('gpu_name', 'GPU')} ({vram_gb:.1f} GiB VRAM | {ram_total:.0f} GiB RAM)",
         f"Goal: {goal}",
         f"Recommended Quant: {picked_quant} [{storage_mode}]",
-        f"Load Model: ram_gb=0 (automatic, {ram_gb:g} GB now), vram_preset={vram_preset}, direct_io=True, prefetch=True",
+        f"Load Model: ram_gb=0 (automatic, {ram_gb:g} GB now), vram_preset={vram_preset}{ep_compute_note}, direct_io=True, prefetch=True",
         f"Sampler: {width}x{height}, steps={steps} ({_LORA_WORDS[few]}), attention={attention_backend}, v_shift=7.0, a_shift=3.0",
         f"Decode: tile_size={tile_size} (automatic)",
         f"Download: {qinfo['download_cmd']}",
@@ -444,6 +468,36 @@ def recommend_config(
 
 
 _LORA_WORDS = {False: "no LoRA needed", True: "with the DMD2 LoRA"}
+
+
+def _supports_mamad_gpu(gpu_name: str) -> bool:
+    """True for NVIDIA Ampere/Ada/Hopper/Blackwell GPUs supported by bundled Mamad Attention cubins."""
+    g = gpu_name.lower()
+    if any(bad in g for bad in ("amd", "radeon", "intel", "apple", "cpu")):
+        return False
+    return any(
+        tok in g
+        for tok in (
+            "rtx 30", "rtx 40", "rtx 50",
+            "a100", "h100", "h200", "b100", "b200",
+            "l40", "rtx a", "rtx 6000 ada", "rtx pro 6000", "rtx 5000 ada", "rtx 4000 ada",
+        )
+    )
+
+
+def _supports_int8_moe_gpu(gpu_name: str) -> bool:
+    """True for Ada/Blackwell/Hopper GPUs (sm_89+) where EntroPack INT8 (Fast) MoE runs on INT8 Tensor Cores."""
+    g = gpu_name.lower()
+    if any(bad in g for bad in ("amd", "radeon", "intel", "apple", "cpu")):
+        return False
+    return any(
+        tok in g
+        for tok in (
+            "rtx 40", "rtx 50",
+            "h100", "h200", "b100", "b200",
+            "l40", "rtx 6000 ada", "rtx pro 6000", "rtx 5000 ada", "rtx 4000 ada",
+        )
+    )
 
 
 def _installed_model(folder: str) -> Path | None:
@@ -467,17 +521,24 @@ def with_estimate(hw: dict[str, Any], rec: dict[str, Any], width: int = 0, heigh
     measured = speed.saved()
     vram_free = max(0.0, float(hw.get("vram_gb", 0.0)) - 1.5)  # the desktop and other programs
     can_run = speed.attentions()
-    kept = [a for a in dict.fromkeys(["Default", *can_run]) if a in speed.SQUARE]
+    kept = [a for a in dict.fromkeys([rec.get("attention_backend", "Default"), "Default", *can_run]) if a in speed.SQUARE]
     options = [
         speed.estimate(width, height, seconds, fps, steps, a, rec["quant_folder"], rec["quant_size_gb"], vram_free, rec["ram_gb"], measured)
         for a in kept
     ]
     best = options[0]
-    # In long videos the default attention takes most of the time. SageAttention is the fast one with full attention.
+    # Mamad Attention is fast dense INT8 with exact sinks on RTX 30/40/50 & A100; otherwise use SageAttention on long clips.
+    mamad = next((o for o in options if o["attention"] == "Mamad Attention"), None)
     sage = next((o for o in options if o["attention"] == "SageAttention"), None)
-    if sage is not None and sage["tokens"] > 60000:
+    if mamad is not None and "Mamad Attention" in can_run:
+        best = mamad
+        rec["attention_backend"] = "Mamad Attention"
+    elif sage is not None and sage["tokens"] > 60000:
         best = sage
         rec["attention_backend"] = "SageAttention"
+    elif rec.get("attention_backend") == "Mamad Attention" and "Mamad Attention" not in can_run:
+        rec["attention_backend"] = "Flash H8" if float(hw.get("vram_gb", 0.0)) < 24.0 else "Default"
+        best = next((o for o in options if o["attention"] == rec["attention_backend"]), options[0])
     rec.update(width=width, height=height, video_seconds=seconds, fps=fps, estimate=best, estimates=options, speed=measured)
     warnings = rec["warnings"]
     if vram_free > 0 and not best["fits"]:

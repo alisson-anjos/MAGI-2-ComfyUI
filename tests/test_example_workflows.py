@@ -65,7 +65,16 @@ def main() -> int:
             return {"anime.safetensors": Path("anime.safetensors")}
         return discover(kind)
 
-    with patch.object(paths, "discover_models", example_files):
+    refiner_mod = __import__(f"{mod.__name__}.backend.refiner", fromlist=["choices"])
+    orig_refiner_choices = refiner_mod.choices
+
+    def example_refiner_choices(is_lora):
+        items = list(orig_refiner_choices(is_lora))
+        if not is_lora and "magi2_refiner/magi2_refiner_int8_convrot.safetensors" not in items:
+            items.append("magi2_refiner/magi2_refiner_int8_convrot.safetensors")
+        return items
+
+    with patch.object(paths, "discover_models", example_files), patch.object(refiner_mod, "choices", example_refiner_choices):
         return audit(wf_files, class_map)
 
 

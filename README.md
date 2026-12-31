@@ -26,6 +26,7 @@ pip install -r requirements.txt
 | 12 to 16 GB card, or 32 to 48 GB of RAM | QTIP-1.5-Mix, 105 GiB. A little softer | `python download_models.py --quant qtip15` |
 | Low-end PC or a slow SSD | Ternary, 115 GiB. The low-end PC version | `python download_models.py --quant lf-ternary` |
 | RTX 5090 with 256 GB of RAM and a fast SSD | W4A8, 256 GiB. Closest to the original | `python download_models.py --quant w4a8` |
+| EntroPack Per-Expert (best quality per GB, 124–217 GB) | Per-Expert `1.8b` / `2.2b` / `3b` / `3.4b` | `python download_models.py --quant entropack-pe-2.2b` |
 
 Other cards and 32, 64, 128 or 256 GB of RAM, with our times: [Your PC](docs/YOUR_PC.md). More RAM makes every version faster. Each also needs about 20 GB for the text encoder and the decoders; everything goes into the right folders.
 
@@ -56,6 +57,7 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 | `steps` | `8` |
 | `video_shift` / `audio_shift` | `7` / `3` |
 | `speed_mode` / `grow` | `Exact` / `Off` |
+| `attention_backend` | `Mamad Attention` *(default: native INT8 CUDA, auto-falls back to `Flash H8` on other cards)* |
 
 Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with a LogSNR schedule for video and audio. `unipc2_bh2_shifted` is the same solver with the model's own schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
 

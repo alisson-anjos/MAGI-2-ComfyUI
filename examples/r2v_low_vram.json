@@ -106,7 +106,8 @@
         "",
         "Auto",
         "Auto",
-        false
+        false,
+        "BF16 (Exact)"
       ]
     },
     {
@@ -293,7 +294,7 @@
         8,
         7.0,
         3.0,
-        "Default",
+        "Mamad Attention",
         30.0,
         0,
         false,

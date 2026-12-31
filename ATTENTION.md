@@ -2,21 +2,29 @@
 
 ## Which one to choose
 
-Select `attention_backend` in the MAGI-2 sampler. Default is right for most videos. The others make large or long ones faster.
+Select `attention_backend` in the MAGI-2 sampler. **Mamad Attention** is now the default: it runs full dense INT8 attention with exact learned sinks on NVIDIA RTX 30/40/50 and A100 GPUs (Linux & Windows, zero extra packages) and automatically falls back to **Flash H8** on other cards.
 
-| You want | Choose | Difference from exact attention | Time per layer at 1280×720, 5 s |
+| You want | Choose | Difference from exact attention | 40-layer time at 1024×576, 5 s @ 25 fps (74k tokens) |
 | --- | --- | ---: | ---: |
-| The usual result | Default | 0.2% | 636 ms |
-| More speed, nothing to compile | Sol Sparse | 0.6 to 1.4% | 339 ms |
-| A little more speed, with one more package | SageAttention | 0.8 to 1.5% | 289 ms |
-| The most speed, less accurate | Spark | 2 to 8% | 110 ms |
-| To compare | Flash H8 | 0.2% | 639 ms |
+| **Fast dense attention, zero installs (default)** | **Mamad Attention** | **1.2% (`cos 0.99992`)** | **7.06 s (5090) / 10.51 s (4090)** |
+| Reference BF16 | Default | 0.2% | 20.14 s (5090) / 27.50 s (4090) |
+| Reference BF16, low peak VRAM | Flash H8 | 0.2% | 20.14 s (5090) / 27.50 s (4090) |
+| More speed, nothing to compile | Sol Sparse | 0.6 to 1.4% | — |
+| Fast dense INT8 (separate package) | SageAttention | 0.8 to 1.5% | ~7.5 s (5090) |
+| Fastest on long/HD clips (70% sparse) | Spark | 2 to 8% | 3.31 s (5090, 30% keep) |
 
-All of them need about 2 GB for this step at that size. Default needed 8.5 GB before; it now works on a few heads at a time in large videos, with exactly the same result.
+All of them need about 1.8–2.0 GB of temporary VRAM at this size. Default needed 8.5 GB before; it now works on a few heads at a time in large videos, with exactly the same result.
 
-Measured on an RTX 5090 with QTIP-1.5-Mix, on real data of the model: layers 1, 8, 20, 32 and 39 at steps 1 and 3. Spark had up to 25% in the last layer, so the node uses SageAttention or Flash H8 there. At 640×352 with 5 s a layer takes only 13 to 42 ms, so the choice hardly changes the total time.
+### End-to-end ComfyUI video check (RTX 4090)
 
-The Spark measurements here used 20% keep without denoising warmup. These numbers compare the attention only. We have not yet compared whole videos side by side in every mode.
+Real ComfyUI render (`entropack_perexpert_3.4b_sharded`, `1024×576`, `5.0 s @ 25 fps`, `8 steps`, `seed=42`, `--ram-gb 100` streaming `101 GB/step` from SSD):
+
+- **`Default` + `BF16 (Exact)`** (reference on same pod, `perexpert_3b`): **`98.6 s/step`** (`14m19s` warm), `16.45 GiB` VRAM
+- **`Mamad Attention` + `INT8 (Fast)`** (`perexpert_3.4b`): **`59.7 s/step`** (`7m58s` warm / `9m26s` cold), **`16.45 GiB` VRAM** (`-38.9 s/step`, clean video + stereo audio)
+
+### Earlier RTX 5090 single-layer check (QTIP-1.5-Mix, 1280×720, 5 s)
+
+Measured on an RTX 5090 with QTIP-1.5-Mix, on real data of the model: layers 1, 8, 20, 32 and 39 at steps 1 and 3 (`Default` 636 ms, `Flash H8` 639 ms, `Sol Sparse` 339 ms, `SageAttention` 289 ms, `Spark 20%` 110 ms). Spark had up to 25% error in the last layer, so the node uses SageAttention or Flash H8 there. At 640×352 with 5 s a layer takes only 13 to 42 ms, so the choice hardly changes the total time.
 
 SageAttention is not on PyPI in the version you need. Install it from [its repository](https://github.com/thu-ml/SageAttention). It is compiled on your computer.
 
@@ -24,6 +32,7 @@ SageAttention is not on PyPI in the version you need. Install it from [its repos
 
 Restart ComfyUI after you install a package. Default preserves the existing FlashAttention or PyTorch path. The alternatives process eight query heads at once. They apply to joint diffusion attention only.
 
+- **Mamad Attention** (default) runs precompiled CUDA INT8 Tensor Core kernels (`attn.cubin` for SM 90/120, `attn.sm86.cubin` for SM 86/89, `attn.sm80.cubin` for SM 80) from [ComfyUI-MAGI2-Mamad](https://github.com/mamad8c/ComfyUI-MAGI2-Mamad) by `mamad8c`. It rotates Q/K with a 128-point Hadamard transform, quantizes Q/K to `int8` and P to `uint8`, and applies MAGI-2's exact learned per-head sinks inside the kernel. Linux uses a Triton packer; Windows without Triton uses a bit-identical PyTorch GPU packer (`cos = 0.999925` vs exact BF16). On GPUs outside RTX 30/40/50 & A100 (or windowed local attention), it automatically falls back to **Flash H8**.
 - **Flash H8** uses PyTorch CUDA FlashAttention with per-head log-sum-exp correction. It has the accuracy of Default.
 - **SageAttention** uses SageAttention 2 with native grouped queries and log-sum-exp correction.
 - **Sol Sparse** uses Comfy Kitchen Sol with a conservative routing threshold of −4. Each head receives a zero-value key with the learned sink logit. Its block always participates in the exact branch.

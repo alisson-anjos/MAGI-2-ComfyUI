@@ -130,3 +130,19 @@ Offline per-head expert permutation (applying the exact same permutation $\pi_{L
 | **`entropack_perexpert_3b_sharded`** (`32` / `8.0b`) | **~194 GB** | `1.4b .. 5.0b` | **`0.553× / 0.134× / 0.349×`** | `S0 = 4.75b`; beats uniform `3.4b` (`213 GB`) and `W4A8` (`256 GB`) |
 | **`entropack_perexpert_3.4b_sharded`** (`32` / `8.0b`) | **~217 GB** | `1.6b .. 5.0b` | **`0.549× / 0.168× / 0.358×`** | `S0 = 5.0b`, `S1 = 4.06b`, `S7 = 2.19b`; INT8/FP8-grade quality |
 | **`entropack_8b_sharded`** (`64` / `8.0b`) | **~487 GB** | `8.0b` uniform | **`cos = 0.99998`** (`ht_l2 = 0.00651` on L20) | Near-lossless BF16 (`207 GB/s` decode on 5090) |
+
+---
+
+## Per-Expert EntroPack (4-Layer Exp 9: `L02, L10, L20, L36` vs BF16)
+
+Allocating bits per expert (`chunk_experts=32`, `non_moe=8.0b`, `gu_rdo=2`, `trunk_cos = 0.99999`) cuts routed error dramatically at the same footprint:
+
+| Model (`@main`) | Size (GiB) | Avg bpp | Video err ↓ | Audio err ↓ | Text err ↓ | `S0 cos` ↑ |
+|---|---:|---:|---:|---:|---:|---:|
+| **`entropack_perexpert_1.8b_sharded`** | `123.76 GB` (`115.26`) | `1.975b` | `0.11699` | `0.02942` | `0.07881` | `0.99403` |
+| **`entropack_perexpert_2.2b_sharded`** | `146.95 GB` (`136.86`) | `2.358b` | `0.06255` | `0.01513` | `0.04038` | `0.99728` |
+| **`entropack_perexpert_3b_sharded`** | `193.34 GB` (`180.06`) | `3.127b` | `0.02029` | `0.00526` | `0.01276` | `0.99915` |
+| **`entropack_perexpert_3.4b_sharded`** | `216.53 GB` (`201.66`) | `3.522b` | **`0.01142`** | **`0.00375`** | **`0.00756`** | **`0.99931`** |
+| *Uniform `entropack_2.3b_sharded`* | *`149.18 GB` (`138.93`)* | *`2.427b`* | *`0.10651`* | *`0.10651`* | *`0.11355`* | *`0.96975`* |
+| *Uniform `entropack_3.4b_sharded`* | *`212.97 GB` (`198.35`)* | *`3.496b`* | *`0.02282`* | *`0.02281`* | *`0.02432`* | *`0.99359`* |
+| *Ref: `TARGET_W4A8_gs64`* | *`255.5 GB`* | *`4.250b`* | *`0.02221`* | *`0.02247`* | *`0.02379`* | *`0.99420`* |

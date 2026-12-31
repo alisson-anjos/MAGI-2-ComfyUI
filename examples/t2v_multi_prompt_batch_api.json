@@ -14,7 +14,8 @@
       "model_path_override": "",
       "progressive_experts_dir": "Auto",
       "progressive_bpw": "Auto",
-      "keep_in_ram": false
+      "keep_in_ram": false,
+      "entropack_compute": "BF16 (Exact)"
     }
   },
   "2": {
@@ -61,7 +62,7 @@
       "top_k": 8,
       "video_shift": 7.0,
       "audio_shift": 3.0,
-      "attention_backend": "Default",
+      "attention_backend": "Mamad Attention",
       "spark_keep_percent": 30.0,
       "spark_warmup": "Flash H8",
       "preview_step": 0,
