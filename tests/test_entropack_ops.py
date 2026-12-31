@@ -452,6 +452,14 @@ def test_batched_routing_skips_empty_slabs_and_preserves_head_order():
         expected[:, h, 0] = x[:, 0] * ((ids[h] + 4 * h + 1) * probs[h]).sum(-1)
     torch.testing.assert_close(result, expected)
 
+    # Written over its own input, as in a long video: head 1 gets no tokens, the last one lies outside of the model.
+    x = torch.full((2, 3, 1), 9.0)
+    for one, h in zip(inputs, [2, 0]):
+        x[:, h] = one
+    same = reader.run_layer_experts(0, [x[:, h] for h in (2, 0)], probs, ids, [2, 0], 0, 4, 2, lambda x: x[:, :1], 1, out_buf=x)
+    assert same is x
+    torch.testing.assert_close(same, expected)
+
 
 def test_cache_budget_rechecked_on_every_run(tmp_path, monkeypatch):
     from types import SimpleNamespace
