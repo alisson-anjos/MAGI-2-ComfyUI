@@ -2,6 +2,8 @@
 
 **For 8 steps without a LoRA**, use [UniPC2 BH2 + LogSNR for MAGI-2](README.md#8-steps-without-a-dmd-lora). To reproduce the original LoRA training schedule below, select `euler` instead of the example workflows’ new sampler.
 
+> **With a LoRA, use `euler`.** UniPC2 can cause ghosting (doubled or smeared arms, legs and bodies). In our 720p fight scene with 4 steps and the DMD2 LoRA, `euler` was much cleaner.
+
 A distillation LoRA (DMD2) for MAGI-2, trained with [LatentFlow](https://github.com/alisson-anjos/LatentFlow). It works for text, picture and reference to video. It is still in training.
 
 **File: [`magi2_dmd2_v3_4-6step_WIP_g0042.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors)** (109 MB). This is the recommended one.
