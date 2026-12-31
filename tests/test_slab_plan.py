@@ -91,6 +91,16 @@ def test_reader_with_little_ram_reads_only_what_it_must(tmp_path, monkeypatch):
     r.close()
 
 
+def test_long_videos_read_far_ahead_from_the_first_step_on():
+    r = types.SimpleNamespace(prefetch_ahead=16, _lap=0, long_video=False)
+    ahead = eo.EntroPackSlabReader._look_ahead
+    assert ahead(r) == 16
+    r.long_video = True
+    assert ahead(r) == 16 * eo.LATER_STEPS
+    r.long_video, r._lap = False, 1
+    assert ahead(r) == 16 * eo.LATER_STEPS
+
+
 def test_last_step_without_telemetry():
     wrapper = object.__new__(eo.EntroPackMagi2Wrapper)
     layer = types.SimpleNamespace(mlp=types.SimpleNamespace(), forward=lambda x: x)

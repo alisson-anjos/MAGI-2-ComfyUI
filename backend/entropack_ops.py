@@ -252,6 +252,7 @@ class EntroPackSlabReader:
         self._plan_for: tuple[int, int] | None = None
         self._lap = self._last = self._cursor = 0
         self.prefetch_next_step = True
+        self.long_video = False  # the card calculates long enough in every layer to read far ahead from the first step on
         self._queued: dict[str, int] = {}
         self._staging: list[Tensor] = []  # locked buffers for slabs that only pass through
         self._staging_made = 0
@@ -594,8 +595,7 @@ class EntroPackSlabReader:
             self._cursor = max(self._cursor, now + 1)
             # On the last pass, wrapping around would read slabs nobody will use.
             stop = now + len(self._order) if self.prefetch_next_step else (self._lap + 1) * len(self._order)
-            # The first step also fills the memory, where a longer queue only made it slower.
-            ahead = self.prefetch_ahead * (LATER_STEPS if self._lap else 1)
+            ahead = self._look_ahead()
             while len(self._inflight) < ahead and self._cursor < stop:
                 nxt = self._order[self._cursor % len(self._order)]
                 if nxt not in self._ram_cache and nxt not in self._vram_cache and nxt not in self._inflight:
@@ -603,6 +603,11 @@ class EntroPackSlabReader:
                     self._queued[nxt] = self._cursor
                 self._cursor += 1
         return True
+
+    def _look_ahead(self) -> int:
+        """How many slabs to read ahead. The first step also fills the memory, where a longer queue only made short videos
+        slower. In long ones the disk had nothing to do for half of that step, while the card calculated the attention."""
+        return self.prefetch_ahead * (LATER_STEPS if self._lap or self.long_video else 1)
 
     def begin_layer(self, li: int) -> bool:
         """Plan the memory and start reading for layer ``li``. False for a model without a known order."""
@@ -623,7 +628,7 @@ class EntroPackSlabReader:
             for i, raw in enumerate(self._staging):
                 if raw.numel() >= size:
                     return self._staging.pop(i)
-            if self._staging_made >= self.prefetch_ahead * (LATER_STEPS if self._lap else 1) + 6:
+            if self._staging_made >= self._look_ahead() + 6:
                 return None
             self._staging_made += 1
         # As large as the largest slab of experts. The largest slab of all is 15 times larger and stays in RAM.
