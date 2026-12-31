@@ -1549,7 +1549,7 @@ class MAGI2Refiner:
             },
             "optional": {
                 "noise": ("INT", {"default": 220, "min": 1, "max": 600, "advanced": True,
-                                  "tooltip": "How much is redrawn. 220 is what it was trained with; lower (e.g. 100-140) stays closer to faces and character refs."}),
+                                  "tooltip": "How much is redrawn. Keep at 220 (trained default) for clean motion; lower values stay closer to faces/refs but can leave ghosting around fast movement."}),
                 "text": (["Plain prompt", "Same as the Sampler"], {
                     "advanced": True, "tooltip": "The refiner was trained with the plain prompt. The other one saves a text encoding."}),
                 "enabled": ("BOOLEAN", {"default": True, "advanced": True,
