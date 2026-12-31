@@ -1,4 +1,4 @@
-"""Shareable, quantization-agnostic Routing & Dynamic Pruning Profiles (~600 KB .safetensors).
+"""Shareable EntroPack Routing & Dynamic Pruning Profiles (~600 KB .safetensors).
 
 Zero torch import at module load time (ComfyUI lazy-import safe).
 
@@ -6,20 +6,19 @@ Each saved style inside a ``.safetensors`` profile bank contains **zero model we
 (safe and tiny to share with the community!):
 - ``emb.<style>`` (``[D_text]`` float32): unit-L2 mean-pooled ``Qwen3.5`` prompt embedding.
 - ``experts.<style>`` (``[36, 16, 256]`` float32): canonical per-expert routing importance
-  across all 147,456 MAGI-2 experts (quantization-independent!).
+  across all 147,456 MAGI-2 experts (stored in original ``sand-ai/MAGI-2`` expert order).
 - Optional ``slabs.<style>`` (``[36, S]`` float32) for backward compatibility with v1 banks.
 - Metadata: ``author``, ``description``, ``styles``, ``sample_counts``, ``sample_prompts``.
 
 Because ``experts.<style>`` is stored in canonical ``sand-ai/MAGI-2`` expert order
-(``[36 layers, 16 heads, 256 experts]``), ONE 600 KB community file works across **any**
-MAGI-2 quantization (EntroPack uniform, Per-Expert, Dynamic multi-tier, W4A8, QTIP, BF16):
+(``[36 layers, 16 heads, 256 experts]``), ONE ~600 KB file works across **any**
+EntroPack layout (uniform ``chunk=64``, Per-Expert ``chunk=32``, or Dynamic multi-tier):
 1. **Dynamic Precision (EntroPack Dynamic):** projects ``[36, 16, 256]`` to the loaded
-   model's ``chunk_experts`` & permutation, promoting hot slabs to ``3.4b / 8b`` and
-   keeping cold slabs at ``1b``.
-2. **Dynamic Inference Pruning (``prune_ratio > 0``):** masks out the bottom ``prune_ratio``
-   cold experts per head in the router at runtime so cold slabs are skipped (less SSD/RAM
-   traffic, faster steps) without modifying a single weight on disk!
-3. **Offline Recipe:** can also drive custom per-expert re-quantization / pruning offline.
+   model's ``chunk_experts`` & permutation, promoting hot slabs to higher-bit tiers and
+   keeping cold slabs at lower-bit tiers.
+2. **Dynamic Inference Pruning (``prune_ratio > 0``):** masks out the bottom whole slabs
+   per head (rounded down so actual pruning never exceeds ``prune_ratio``) so cold slabs
+   are skipped (0 SSD/RAM reads) without modifying a single weight on disk!
 """
 
 from __future__ import annotations
@@ -84,6 +83,140 @@ def project_experts_to_slabs(
     return np.where(row_sums > 1e-12, flat / np.maximum(row_sums, 1e-12), 0.0).astype(np.float32)
 
 
+def combine_modality_expert_masses(
+    modality_experts: dict[str, np.ndarray],
+    modality_weights: dict[str, float] | None = None,
+) -> np.ndarray:
+    """Normalize video, audio, and text expert masses separately per layer, then combine.
+
+    Prevents video tokens (~115k) from drowning out audio (~360) and text (~439) tokens.
+    Each non-empty modality is L1-normalized per MoE layer before weighted averaging.
+    """
+    combined = np.zeros((NUM_MOE_LAYERS, NUM_HEADS, EXPERTS_PER_HEAD), dtype=np.float64)
+    total_w = np.zeros((NUM_MOE_LAYERS, 1, 1), dtype=np.float64)
+    for mod, arr in modality_experts.items():
+        a = np.asarray(arr, dtype=np.float64)
+        if a.shape != (NUM_MOE_LAYERS, NUM_HEADS, EXPERTS_PER_HEAD):
+            raise ValueError(
+                f"Expected modality '{mod}' shape {(NUM_MOE_LAYERS, NUM_HEADS, EXPERTS_PER_HEAD)}, got {a.shape}"
+            )
+        w = float((modality_weights or {}).get(mod, 1.0))
+        if w <= 0.0:
+            continue
+        layer_sums = a.sum(axis=(1, 2), keepdims=True)
+        active = layer_sums > 1e-12
+        norm = np.where(active, a / np.maximum(layer_sums, 1e-12), 0.0)
+        combined += np.where(active, w * norm, 0.0)
+        total_w += np.where(active, w, 0.0)
+    return np.where(total_w > 1e-12, combined / np.maximum(total_w, 1e-12), 0.0).astype(np.float32)
+
+
+def compute_modality_expert_masses(
+    ids: Any,
+    probs: Any,
+    modality_sizes: list[int] | tuple[int, ...],
+    active_heads: list[int] | None = None,
+    num_experts: int = EXPERTS_PER_HEAD,
+    modality_names: tuple[str, ...] = ("video", "audio", "text"),
+) -> dict[str, list[np.ndarray]]:
+    """Compute per-head ``[num_experts]`` squared routing masses split by modality token slices.
+
+    Expects ``ids`` and ``probs`` of shape ``[lH, S, top_k]`` (matching ``MultiHeadMoE._route``)
+    and ``modality_sizes`` (e.g. ``ctx.sizes = [n_vid, n_aud, n_txt]`` summing to ``S``).
+    When given PyTorch tensors, all ``scatter_add_`` reductions run vectorized on the tensor's
+    device (GPU) with a single tiny ``[n_mods, len(heads), num_experts]`` D2H transfer.
+    """
+    if len(ids.shape) != 3 or tuple(probs.shape) != tuple(ids.shape):
+        raise ValueError(
+            f"Expected ids/probs of matching shape [lH, S, top_k], got {tuple(ids.shape)} vs {tuple(probs.shape)}"
+        )
+    local_h, total_tok, _ = (int(ids.shape[0]), int(ids.shape[1]), int(ids.shape[2]))
+    counts = [max(0, int(c)) for c in modality_sizes]
+    if sum(counts) != total_tok:
+        raise ValueError(
+            f"sum(modality_sizes)={sum(counts)} != S={total_tok} for [lH, S, top_k] shape {tuple(ids.shape)} "
+            "(check axis order: expected [lH, S, top_k], not [S, lH, top_k])"
+        )
+    heads = list(range(local_h)) if active_heads is None else [int(h) for h in active_heads]
+    for h in heads:
+        if not (0 <= h < local_h):
+            raise ValueError(f"active_heads index {h} out of range for lH={local_h}")
+    if not heads:
+        return {}
+
+    slices: list[tuple[str, int, int]] = []
+    off = 0
+    for idx, n in enumerate(counts):
+        mod = modality_names[idx] if idx < len(modality_names) else f"mod_{idx}"
+        if n > 0:
+            slices.append((mod, off, off + n))
+        off += n
+    if not slices:
+        return {}
+
+    # Fast vectorized device-side path for torch.Tensor (runs on GPU without copying ~15M items to CPU)
+    if hasattr(ids, "scatter_add_") and hasattr(probs, "scatter_add_"):
+        import torch
+
+        with torch.no_grad():
+            if heads == list(range(local_h)):
+                h_ids = ids
+                h_probs = probs
+            else:
+                h_idx = torch.tensor(heads, dtype=torch.long, device=ids.device)
+                h_ids = ids.index_select(0, h_idx)
+                h_probs = probs.index_select(0, h_idx)
+            w_sq = h_probs.float().pow(2)
+            n_h = len(heads)
+            accs = []
+            for _mod, s0, s1 in slices:
+                sl_ids = h_ids[:, s0:s1, :].reshape(n_h, -1).to(dtype=torch.long)
+                sl_w = w_sq[:, s0:s1, :].reshape(n_h, -1)
+                acc = torch.zeros((n_h, int(num_experts)), dtype=torch.float32, device=w_sq.device)
+                acc.scatter_add_(1, sl_ids, sl_w)
+                accs.append(acc)
+            # Single tiny [n_mods, n_h, num_experts] D2H transfer
+            stacked = torch.stack(accs, dim=0).cpu().numpy().astype(np.float64, copy=False)
+        return {mod: [stacked[mi, hi] for hi in range(n_h)] for mi, (mod, _, _) in enumerate(slices)}
+
+    # Pure NumPy fallback (CPU tests / non-torch callers)
+    ids_np = np.asarray(ids)
+    w_sq_np = np.asarray(probs, dtype=np.float64) ** 2
+    out: dict[str, list[np.ndarray]] = {}
+    for mod, s0, s1 in slices:
+        per_head: list[np.ndarray] = []
+        for h in heads:
+            m = np.zeros(int(num_experts), dtype=np.float64)
+            np.add.at(m, ids_np[h, s0:s1, :].reshape(-1), w_sq_np[h, s0:s1, :].reshape(-1))
+            per_head.append(m)
+        out[mod] = per_head
+    return out
+
+
+def actual_slab_prune_stats(
+    prune_ratio: float,
+    chunk_experts: int = 32,
+    min_keep_per_head: int = 16,
+    slab_aligned: bool = True,
+) -> tuple[int, int, float]:
+    """Return ``(n_pruned_units, total_units_per_head, actual_prune_ratio)`` rounding DOWN.
+
+    Guarantees actual pruning never exceeds the requested ``prune_ratio`` (e.g. for
+    ``chunk_experts=64`` with 4 slabs/head, ``prune_ratio=0.375`` floors to 1/4 = 25.0%,
+    never rounding up to 2/4 = 50.0%).
+    """
+    ratio = max(0.0, min(0.85, float(prune_ratio)))
+    if slab_aligned and chunk_experts > 0 and EXPERTS_PER_HEAD % chunk_experts == 0:
+        slabs_per_head = EXPERTS_PER_HEAD // chunk_experts
+        min_keep_slabs = max(1, math.ceil(max(8, int(min_keep_per_head)) / chunk_experts))
+        n_prune = min(slabs_per_head - min_keep_slabs, int(math.floor(slabs_per_head * ratio + 1e-9)))
+        n_prune = max(0, n_prune)
+        return n_prune, slabs_per_head, n_prune / float(slabs_per_head)
+    n_prune = min(EXPERTS_PER_HEAD - max(8, int(min_keep_per_head)), int(math.floor(EXPERTS_PER_HEAD * ratio + 1e-9)))
+    n_prune = max(0, n_prune)
+    return n_prune, EXPERTS_PER_HEAD, n_prune / float(EXPERTS_PER_HEAD)
+
+
 def build_router_prune_mask(
     expert_scores: np.ndarray,
     prune_ratio: float,
@@ -95,8 +228,9 @@ def build_router_prune_mask(
     """Return ``(keep_mask [36, 16, 256] in MODEL order, pruned_slab_keys)``.
 
     When ``slab_aligned=True`` (default), prunes whole contiguous ``chunk_experts`` slabs
-    with the lowest total profile importance per head so ``EntroPackSlabReader`` and
-    ``slab_plan.py`` skip them completely (0 SSD reads, 0 RAM/VRAM cache, 0 decode).
+    with the lowest total profile importance per head, rounding **down** so the actual
+    pruned fraction never exceeds ``prune_ratio``. ``EntroPackSlabReader`` and
+    ``slab_plan.py`` skip pruned slabs completely (0 SSD reads, 0 RAM/VRAM cache, 0 decode).
     Guarantees at least ``min_keep_per_head`` (>= top_k) experts stay active in every head.
     """
     ratio = max(0.0, min(0.85, float(prune_ratio)))
@@ -107,9 +241,9 @@ def build_router_prune_mask(
         return keep, pruned_keys
 
     if slab_aligned and chunk_experts > 0 and EXPERTS_PER_HEAD % chunk_experts == 0:
-        slabs_per_head = EXPERTS_PER_HEAD // chunk_experts
-        min_keep_slabs = max(1, math.ceil(max(8, int(min_keep_per_head)) / chunk_experts))
-        n_prune_slabs = min(slabs_per_head - min_keep_slabs, int(round(slabs_per_head * ratio)))
+        n_prune_slabs, slabs_per_head, _actual = actual_slab_prune_stats(
+            ratio, chunk_experts=chunk_experts, min_keep_per_head=min_keep_per_head, slab_aligned=True
+        )
         if n_prune_slabs <= 0:
             return keep, pruned_keys
         slab_totals = ordered.reshape(NUM_MOE_LAYERS, NUM_HEADS, slabs_per_head, chunk_experts).sum(axis=3)
@@ -127,7 +261,9 @@ def build_router_prune_mask(
                     pruned_keys.add(f"{dn_p}{gs:03d}")
         return keep, pruned_keys
 
-    n_prune = min(EXPERTS_PER_HEAD - max(8, int(min_keep_per_head)), int(round(EXPERTS_PER_HEAD * ratio)))
+    n_prune, _, _ = actual_slab_prune_stats(
+        ratio, chunk_experts=chunk_experts, min_keep_per_head=min_keep_per_head, slab_aligned=False
+    )
     if n_prune <= 0:
         return keep, pruned_keys
     order = np.argsort(ordered, axis=2)
@@ -501,11 +637,16 @@ class RoutingContext:
     prune_mask: np.ndarray | None = None    # [36, 16, 256] bool keep-mask in model order
     pruned_slab_keys: set[str] = field(default_factory=set)
     prune_ratio: float = 0.0
+    actual_prune_ratio: float = 0.0
+    pruned_slabs_per_head: int = 0
+    total_slabs_per_head: int = 0
     prior_strength: float = 0.35
     target_avg_bpp: float | None = None
     match_weights: dict[str, float] = field(default_factory=dict)
     expert_perm: np.ndarray | None = None   # [36, 16, 256] perm[L,h,model_id]=canonical_id
     recorded_experts: np.ndarray | None = None  # [36, 16, 256] canonical order
+    recorded_modality_experts: dict[str, np.ndarray] = field(default_factory=dict)
+    modality_weights: dict[str, float] | None = None
     recorded_masses: np.ndarray | None = None   # [36, num_slabs] model order
     recorded_steps: int = 0
 
@@ -516,6 +657,12 @@ class RoutingContext:
         if self.mode == "apply" and self.expert_prior is not None:
             self.slab_prior = project_experts_to_slabs(self.expert_prior, chunk_experts, perm=self.expert_perm)
             if self.prune_ratio > 0.0:
+                n_pruned, n_tot, actual = actual_slab_prune_stats(
+                    self.prune_ratio, chunk_experts=chunk_experts, slab_aligned=True
+                )
+                self.pruned_slabs_per_head = n_pruned
+                self.total_slabs_per_head = n_tot
+                self.actual_prune_ratio = actual
                 self.prune_mask, self.pruned_slab_keys = build_router_prune_mask(
                     self.expert_prior,
                     self.prune_ratio,
@@ -523,34 +670,67 @@ class RoutingContext:
                     chunk_experts=chunk_experts,
                     slab_aligned=True,
                 )
+                if abs(actual - self.prune_ratio) > 1e-4:
+                    extra = f"; need >= {100.0 / n_tot:.1f}% for 1 slab" if n_pruned == 0 and n_tot > 0 else ""
+                    print(
+                        f"[MAGI2-RoutingEmb] Dynamic pruning: requested {self.prune_ratio * 100:.1f}% -> "
+                        f"actual {actual * 100:.1f}% ({n_pruned}/{n_tot} slabs/head, chunk_experts={chunk_experts}{extra})",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[MAGI2-RoutingEmb] Dynamic pruning: {actual * 100:.1f}% "
+                        f"({n_pruned}/{n_tot} slabs/head, chunk_experts={chunk_experts})",
+                        flush=True,
+                    )
 
     def record_layer_experts(
         self,
         layer_idx: int,
         head_start: int,
         active_heads: list[int],
-        expert_masses_by_head: list[np.ndarray],
+        expert_masses_by_head: list[np.ndarray] | None,
         num_slabs: int,
         slab_masses: dict[int, float] | None = None,
+        modality_masses_by_head: dict[str, list[np.ndarray]] | None = None,
     ) -> None:
-        """Record canonical ``[36, 16, 256]`` expert masses (unpermuting automatically if needed)."""
+        """Record canonical ``[36, 16, 256]`` expert masses (unpermuting automatically if needed).
+
+        When ``modality_masses_by_head`` is provided (e.g. ``{"video": [...], "audio": [...], "text": [...]}``),
+        each modality is accumulated separately and L1-normalized per layer before combining on flush,
+        so video tokens (~115k) never drown out audio (~360) or text (~439).
+        """
         li_pos = int(layer_idx) - MOE_LAYER_START
         if not (0 <= li_pos < NUM_MOE_LAYERS):
             return
-        if self.recorded_experts is None:
-            self.recorded_experts = np.zeros((NUM_MOE_LAYERS, NUM_HEADS, EXPERTS_PER_HEAD), dtype=np.float64)
-        for h_local, masses_256 in zip(active_heads, expert_masses_by_head):
-            gh = head_start + h_local
-            if not (0 <= gh < NUM_HEADS):
-                continue
-            arr = np.asarray(masses_256, dtype=np.float64)
-            if len(arr) != EXPERTS_PER_HEAD:
-                continue
-            if self.expert_perm is not None:
-                # expert_perm[li_pos, gh, model_e] = canonical_e
-                np.add.at(self.recorded_experts[li_pos, gh], self.expert_perm[li_pos, gh], arr)
-            else:
-                self.recorded_experts[li_pos, gh] += arr
+
+        def _accum(buf: np.ndarray, heads_masses: list[np.ndarray]) -> None:
+            for h_local, masses_256 in zip(active_heads, heads_masses):
+                gh = head_start + h_local
+                if not (0 <= gh < NUM_HEADS):
+                    continue
+                arr = np.asarray(masses_256, dtype=np.float64)
+                if len(arr) != EXPERTS_PER_HEAD:
+                    continue
+                if self.expert_perm is not None:
+                    # expert_perm[li_pos, gh, model_e] = canonical_e
+                    np.add.at(buf[li_pos, gh], self.expert_perm[li_pos, gh], arr)
+                else:
+                    buf[li_pos, gh] += arr
+
+        if modality_masses_by_head:
+            for mod, heads_masses in modality_masses_by_head.items():
+                if not heads_masses:
+                    continue
+                mbuf = self.recorded_modality_experts.get(mod)
+                if mbuf is None:
+                    mbuf = np.zeros((NUM_MOE_LAYERS, NUM_HEADS, EXPERTS_PER_HEAD), dtype=np.float64)
+                    self.recorded_modality_experts[mod] = mbuf
+                _accum(mbuf, heads_masses)
+        elif expert_masses_by_head is not None:
+            if self.recorded_experts is None:
+                self.recorded_experts = np.zeros((NUM_MOE_LAYERS, NUM_HEADS, EXPERTS_PER_HEAD), dtype=np.float64)
+            _accum(self.recorded_experts, expert_masses_by_head)
 
         if slab_masses is not None:
             if self.recorded_masses is None:
@@ -577,7 +757,16 @@ class RoutingContext:
     def flush_recording(self, chunk_experts: int, per_expert_permuted: bool) -> Path | None:
         if self.mode != "record":
             return None
-        if self.recorded_experts is None and self.recorded_masses is None:
+        if self.recorded_modality_experts:
+            combined_experts: np.ndarray | None = combine_modality_expert_masses(
+                self.recorded_modality_experts,
+                modality_weights=self.modality_weights,
+            )
+        elif self.recorded_experts is not None:
+            combined_experts = self.recorded_experts.astype(np.float32)
+        else:
+            combined_experts = None
+        if combined_experts is None and self.recorded_masses is None:
             return None
         if self.embedding_path.is_file():
             bank = RoutingEmbeddingBank.load(self.embedding_path)
@@ -593,7 +782,7 @@ class RoutingContext:
             style_name=self.style_name,
             prompt_emb=self.prompt_emb,
             layer_slab_masses=self.recorded_masses.astype(np.float32) if self.recorded_masses is not None else None,
-            layer_expert_masses=self.recorded_experts.astype(np.float32) if self.recorded_experts is not None else None,
+            layer_expert_masses=combined_experts,
             n_samples=n_samp,
             prompts=self.prompts,
             author=self.author,
@@ -601,10 +790,12 @@ class RoutingContext:
         )
         saved = bank.save(self.embedding_path)
         kb = saved.stat().st_size / 1024.0
+        mods = sorted(self.recorded_modality_experts.keys())
+        mod_note = f", balanced_modalities={mods}" if mods else ""
         print(
             f"[MAGI2-RoutingEmb] Saved shareable profile '{self.style_name}' "
             f"({bank.sample_counts.get(self.style_name.strip().lower().replace(' ', '_'), n_samp)} prompt(s), "
-            f"{kb:.1f} KB, canonical 147k experts={self.recorded_experts is not None}) -> {saved}",
+            f"{kb:.1f} KB, canonical 147k experts={combined_experts is not None}{mod_note}) -> {saved}",
             flush=True,
         )
         return saved
