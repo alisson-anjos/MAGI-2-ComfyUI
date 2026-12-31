@@ -51,7 +51,7 @@
       "id": 5,
       "type": "MAGI2W4A8DecodeBatch",
       "pos": [
-        1820,
+        1520,
         60
       ],
       "size": [
@@ -111,7 +111,7 @@
       "id": 6,
       "type": "CreateVideo",
       "pos": [
-        1820,
+        1520,
         320
       ],
       "size": [
@@ -162,7 +162,7 @@
       "id": 7,
       "type": "SaveVideo",
       "pos": [
-        1820,
+        1520,
         550
       ],
       "size": [
@@ -247,21 +247,71 @@
       "type": "MarkdownNote",
       "pos": [
         900,
-        -330
+        -400
       ],
       "size": [
         560,
-        350
+        410
       ],
       "flags": {},
       "order": 0,
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "How to make a profile",
+      "title": "1. How to make a profile",
       "properties": {},
+      "color": "#2a3a4a",
+      "bgcolor": "#1b2733",
       "widgets_values": [
-        "**1.** Choose your **EntroPack** model in *Load Model*.\n\n**2.** Write a `file_name`, your `style`, and scenes **without words about style**. Separate the scenes with a line with `---`. Or give the path of a `.txt` file in `scenes_file`.\n\n**3.** Queue. Every scene is made twice, in your style and in the look of `compare_with`. The file goes to `models/magi2-profiles`.\n\n**4.** Look at the clips: first your style, then the other look. When you like your style in them, press **R** and choose the file in *Use Experts Profile*."
+        "**1.** Choose your **EntroPack** model in *Load Model*.\n\n**2.** Write a `file_name`, the look in `style`, and what happens in `scenes`.\n\n**3.** Queue. Every scene is made twice: in your style and in the look of `compare_with`. The panel shows a preview of your style after every step. **If it looks wrong, cancel** and describe the style better.\n\n**4.** The file goes to `ComfyUI/models/magi2-profiles`. Look at the clips. If you like your style in them, open the *t2v_experts_profile* workflow, press **R** and choose the file.\n\nYou do this once per style. The file is small and you can share it."
+      ]
+    },
+    {
+      "id": 10,
+      "type": "MarkdownNote",
+      "pos": [
+        1490,
+        -400
+      ],
+      "size": [
+        520,
+        410
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "2. How to write the fields",
+      "properties": {},
+      "color": "#2a3a4a",
+      "bgcolor": "#1b2733",
+      "widgets_values": [
+        "**`style`**: only the look, not what happens.\n- Good: `soft watercolor painting, visible paper, loose brush strokes`\n- Not good: `a girl in a watercolor forest`\n\n**`scenes`**: only what happens, no style words. A line with only `---` separates them.\n- Good: `A knight runs across a bridge.`\n- Not good: `An anime knight runs across a bridge.`\n\n**Mix the scenes**: a person, action, an animal, a place. With faces only, the style can be weak in a landscape.\n\n**`scenes_file`**: the path of a `.txt` with your scenes, if you have many."
+      ]
+    },
+    {
+      "id": 11,
+      "type": "MarkdownNote",
+      "pos": [
+        490,
+        -400
+      ],
+      "size": [
+        380,
+        410
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "3. Time",
+      "properties": {},
+      "color": "#2a3a4a",
+      "bgcolor": "#1b2733",
+      "widgets_values": [
+        "4 scenes took **23 minutes** on an RTX 5090 with EntroPack 3.4b.\n\nEvery 4 scenes are one more run, so 8 scenes take about twice as long.\n\n4 scenes are a good start. For a profile you want to share, try 8 to 12.\n\n**What the chart shows**: for every layer, how much of the work comes from neurons that prefer your style, and how much from those that prefer the other look."
       ]
     }
   ],

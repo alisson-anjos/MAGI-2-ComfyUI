@@ -128,3 +128,16 @@ def test_what_was_learned_is_told_after_every_layer():
                         group=torch.tensor([0, 1]))
     recorder.end_layer()
     assert told[0]["layer"] == 2 and told[0]["style"] > 0.4 and told[0]["other"] > 0.4
+
+
+def test_a_stopped_video_is_not_continued_with_another_style(tmp_path):
+    from backend import pipeline
+
+    def path(profile):
+        return pipeline._make_checkpoint_path(tmp_path, 640, 352, 1.0, 12.5, 8, 1, 1, [torch.zeros(2, 4)], None, "Off (Exact)",
+                                              checkpoint_dir=tmp_path, profile=profile)
+
+    file = recorded(tmp_path)
+    labels = ["", sp.ExpertsProfile(file, 1.0).label, sp.ExpertsProfile(file, 0.5).label]
+    assert len({path(label) for label in labels}) == 3
+    assert path(labels[1]) == path(sp.ExpertsProfile(file, 1.0).label)

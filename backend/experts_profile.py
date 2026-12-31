@@ -70,6 +70,7 @@ class ExpertsProfile:
                 raise ValueError(f"{self.path.name} is not a MAGI-2 experts profile.")
             self.info = json.loads(meta["info"])
             self.data = {key: f.get_tensor(key) for key in f.keys()}
+        self.label = f"{self.path.name}:{self.path.stat().st_mtime_ns}:{self.strength:g}"
         self.shape = tuple(self.info["shape"])  # heads, experts, neurons
         self._layer, self._levels, self._gains = None, None, None
 

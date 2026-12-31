@@ -1897,6 +1897,7 @@ class MAGI2UseExpertsProfile:
     CATEGORY = "MAGI-2"
     RETURN_TYPES = ("MAGI2_MODEL",)
     RETURN_NAMES = ("model",)
+    OUTPUT_TOOLTIPS = ("The same model with the style. Connect it to MAGI-2 · Sampler.",)
     FUNCTION = "use"
     DESCRIPTION = (
         "Pushes the picture toward the style of a small profile file, without a style word in the prompt. The model itself "
@@ -1907,13 +1908,13 @@ class MAGI2UseExpertsProfile:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": ("MAGI2_MODEL",),
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model, with an EntroPack model. A LoRA can come before or after this node. With two of these nodes in a row, only the last one counts."}),
                 "profile": (choices_for("experts_profile"), {
-                    "tooltip": "Files in ComfyUI/models/magi2-profiles. Press R after you add one.",
+                    "tooltip": "The style to use. The list shows the profiles in ComfyUI/models/magi2-profiles. Press R after you add one. Get the anime profile with: python download_models.py --profiles",
                 }),
                 "strength": ("FLOAT", {
                     "default": 1.0, "min": -2.0, "max": 2.0, "step": 0.05,
-                    "tooltip": "1 = normal, 0 = off (exactly the model without a profile), below 0 = away from the style.",
+                    "tooltip": "How hard it pushes toward the style. 1 = normal, 0.5 = lighter, 1.5 to 2 = stronger. 0 = off, exactly the model without a profile. Below 0 = away from the style. If the picture looks strange, lower it.",
                 }),
             },
         }
@@ -1938,6 +1939,10 @@ class MAGI2CreateExpertsProfile:
     CATEGORY = "MAGI-2"
     RETURN_TYPES = ("MAGI2_SAMPLES", "STRING")
     RETURN_NAMES = ("samples", "summary")
+    OUTPUT_TOOLTIPS = (
+        "The clips of the last run: first your style, then the other look. Connect to MAGI-2 · Decode Batch to see them.",
+        "Where the profile was saved, its size and the time.",
+    )
     FUNCTION = "create"
     OUTPUT_NODE = True
     DESCRIPTION = (
@@ -1950,28 +1955,28 @@ class MAGI2CreateExpertsProfile:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model": ("MAGI2_MODEL",),
-                "text_encoder": (choices_for("text_encoder"),),
-                "file_name": ("STRING", {"default": "my_style", "tooltip": "Name of the new file. A file with this name is replaced."}),
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model, with an EntroPack model. A LoRA before this node is part of what it learns from. A profile before it is ignored."}),
+                "text_encoder": (choices_for("text_encoder"), {"tooltip": "The model that reads your text. Leave it at auto."}),
+                "file_name": ("STRING", {"default": "my_style", "tooltip": "Name of the new profile, for example watercolor. It is saved in ComfyUI/models/magi2-profiles. A file with the same name is replaced."}),
                 "style": ("STRING", {
                     "default": "2D anime, clean line art, cel shading, painted background", "multiline": True,
-                    "tooltip": "Describe the look you want.",
+                    "tooltip": "Only the LOOK you want: technique, colors, light, texture. Not what happens. Example: soft watercolor painting, visible paper, loose brush strokes. This text is put before every scene.",
                 }),
                 "compare_with": ("STRING", {
                     "default": "realistic live-action film, real people, real places, natural light", "multiline": True,
-                    "tooltip": "The look to move away from. For most styles leave it as it is.",
+                    "tooltip": "The look your style is compared with. The profile keeps the difference between the two. Real film works for most styles. If your style is itself realistic, such as an old film, describe a clean modern film here.",
                 }),
                 "scenes": ("STRING", {
                     "default": _PROFILE_SCENES, "multiline": True,
-                    "tooltip": "Your scenes, without words about style, separated by a line with ---. Different scenes (people, action, animals, places) make a better file. Every 4 scenes are one more run.",
+                    "tooltip": "What happens in the clips, WITHOUT words about style. Put a line with only --- between scenes. Every scene is made in both looks. Mix people, action, animals and places. 2 is the minimum, 4 is a good start. Every 4 scenes are one more run.",
                 }),
-                "steps": ("INT", {"default": 8, "min": 4, "max": 50}),
-                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFFFFFFFFFF}),
+                "steps": ("INT", {"default": 8, "min": 4, "max": 50, "tooltip": "Steps for the clips it learns from. 8 is what we tested. More steps take longer."}),
+                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "tooltip": "Another seed makes other clips. Try one if the clips do not show your style well."}),
             },
             "optional": {
                 "scenes_file": ("STRING", {
                     "default": "",
-                    "tooltip": "Optional: path of a .txt file with your scenes. It is used instead of the field above. Separate the scenes with a line with ---, or write one scene per line.",
+                    "tooltip": "Optional. Full path of a .txt file with your scenes, for example C:\\scenes\\my_scenes.txt. It replaces the scenes field. Put a line with only --- between scenes, or write one scene per line.",
                 }),
             },
             "hidden": {"unique_id": "UNIQUE_ID"},
