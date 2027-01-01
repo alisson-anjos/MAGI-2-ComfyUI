@@ -79,6 +79,12 @@ def chunked_hyper_pre(self, s: Tensor, ctx, chunk: int = 4096) -> tuple[Tensor, 
             st, en = offset + c0, offset + c1
             sc = s[st:en].to(dev, non_blocking=True)
             sub_sizes = [cnt if k == j else 0 for k in range(num_mod)]
+            # Offloaded rows should use the same projection and reductions as resident rows.
+            if s.device != dev and stream_kernels.usable(sc):
+                weights = self.proj.weight.view(self.proj.num_modality, -1, n * c)
+                post, mix, inp = stream_kernels.pre(sc, weights, self.bias, sub_sizes, self.SINKHORN_ITERS)
+                h_post[st:en], h_res[st:en], mixed[st:en] = post, mix, inp
+                continue
             x = rms_norm(sc.flatten(1), None, [], 1e-6, torch.float32)
             h = self.proj(x, sub_sizes) + self.bias
             pre, post, res_l = h.split([n, n, n * n], dim=-1)

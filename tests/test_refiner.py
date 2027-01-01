@@ -251,12 +251,12 @@ def test_refine_tiled_and_flexible_fps(monkeypatch):
         {"video_lat": clip, "video_lats": [clip], "audio_lat": "kept", "fps": 25.0},
         [torch.randn(4, 5120, generator=g)],
         (layers, ends),
-        96,
-        64,
+        *R.resolve_size(96, 64, "Same size (2x FPS only)"),
         123,
         device="cpu",
         progress=lambda d, tot: calls.append((d, tot)),
     )
+    assert (out["width"], out["height"], out["audio_lat"]) == (96, 64, "kept")
     assert out["fps"] == 50.0 and out["video_lat"].shape == (48, 5, 4, 6)
     assert calls[-1] == (R.LAYERS, R.LAYERS)
 

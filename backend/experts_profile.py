@@ -30,7 +30,7 @@ COLUMNS = 8  # of the router, enough to know an expert
 
 def _router_weights(model_path: str | Path):
     """{layer: a function that reads some columns of the router [heads * experts, columns]} of any MAGI-2 model."""
-    from safetensors import safe_open
+    from .pread_safetensors import PreadSafetensors
 
     path = Path(model_path)
     index = path / "model.safetensors.index.json"
@@ -42,15 +42,16 @@ def _router_weights(model_path: str | Path):
         files = sorted(path.glob("*.safetensors"))
     found = {}
     for file in files:
-        with safe_open(str(file), framework="pt") as f:
+        with PreadSafetensors(file, direct_io=False) as f:
             for key in f.keys():
                 if key.endswith(ROUTER) and "layers." in key:
                     found[int(key.split("layers.")[1].split(".")[0])] = (file, key)
 
     def read(li: int) -> Tensor:
         file, key = found[li]
-        with safe_open(str(file), framework="pt") as f:
-            return f.get_tensor(key)[:, :COLUMNS].float()
+        with PreadSafetensors(file, direct_io=False) as f:
+            # The reader releases its read-only mapping on exit, even for float32 routers.
+            return f.read_tensor(key)[:, :COLUMNS].to(dtype=torch.float32, copy=True)
 
     return sorted(found), read
 
