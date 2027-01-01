@@ -104,7 +104,7 @@ The nodes start on AMD cards with the ROCm build of PyTorch. This was contribute
 
 - **RX 5000 and RX 6000:** the experts are computed with rocBLAS, because the faster kernels can close ComfyUI on these cards. Slower than on a similar NVIDIA card
 - **RX 7000 and RX 9000:** the faster kernels are used, but nobody has reported a test yet. If ComfyUI closes, set the environment variable `MAGI2_ROCM_GEMM=rocblas`
-- **EntroPack:** not tested on AMD. Use a QTIP version
+- **EntroPack, Per-Expert included:** NVIDIA only for now, its decoder needs CUDA. Use a QTIP version
 
 ## Out of memory
 

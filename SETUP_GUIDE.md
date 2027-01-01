@@ -11,7 +11,7 @@ You only need this page if the [3 steps](https://github.com/alisson-anjos/MAGI-2
 | None: the recommended one | **QTIP 2-bit** | 128 GiB | `python download_models.py` |
 | Low-end PC, little disk space or RAM | QTIP-1.5-Mix | 105 GiB | `python download_models.py --quant qtip15` |
 | Low-end PC, slow SSD | Ternary | 115 GiB | `python download_models.py --quant lf-ternary` |
-| Closest to the original, fast SSD | W4A8 | 256 GiB | `python download_models.py --quant w4a8` |
+| 4 bits for every expert, fast SSD (Per-Expert 3.4b is smaller and had less error in our 4-layer test) | W4A8 | 256 GiB | `python download_models.py --quant w4a8` |
 | Best quality per GB (NVIDIA, EntroPack) | **Per-Expert 1.8b / 2.2b / 3b / 3.4b** | 124–217 GB | `python download_models.py --quant entropack-pe-2.2b` |
 
 Every version also needs about 20 GB for the text encoder and the decoders.
