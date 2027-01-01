@@ -1,6 +1,6 @@
 # Optional DMD2 LoRA
 
-**We recommend 8 steps without a LoRA** for most videos, see [the settings](README.md#8-steps-without-a-dmd-lora-recommended). With this LoRA the settings stay the same: 8 steps, `unipc2_bh2_logsnr` and `magi2_shifted`. It is optional and still in training.
+**Without a LoRA we suggest 16 steps, or 8 for half the time,** see [the settings](README.md#8-steps-without-a-dmd-lora-recommended). With this LoRA use 8 steps; the rest stays the same: `unipc2_bh2_logsnr` and `magi2_shifted`. It is optional and still in training. It helps most with EntroPack 1.7b in very short clips: at 1 second and 8 steps without it, things that move fast can melt.
 
 > **With fewer than 8 steps, use `euler` or `unipc2_bh2_shifted`.** With 4 steps, `unipc2_bh2_logsnr` caused ghosting (doubled or smeared arms, legs and bodies) in our 720p fight scene; the other two did not. The LoRA was trained on the model's own schedule, the one these two use.
 
@@ -75,7 +75,7 @@ With 4 steps, fast movement leaves ghosts, and a person can appear twice.
 | Coloured stains, or a mosaic along the edges | The LoRA in layers 0, 1, 38 and 39. The first g0042 file (176 MB) still has them | Download the file again, or update the nodes and keep `skip_layers` at `auto` |
 | Dark picture with little colour, using v4 | v4 gives darker pictures than v3 in our first tests | Use v3 |
 | Coloured bands | The ternary model together with the LoRA | Use QTIP 2-bit, or run ternary with 8 steps or more and no LoRA |
-| Less detail than expected | 6 steps | Use 8 steps without the LoRA |
+| Less detail than expected | 6 steps | Use 8 steps, or 16 without the LoRA |
 
 `skip_layers` is an option of *MAGI-2 · Load LoRA*. `auto` leaves the four layers out for the v3 and v4 files, and `none` uses every layer.
 

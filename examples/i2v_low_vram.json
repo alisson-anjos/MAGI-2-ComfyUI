@@ -508,7 +508,7 @@
       "title": "Schedule and ghosting",
       "properties": {},
       "widgets_values": [
-        "**Use 8 steps with `sampler_name` on `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`** (not `normal`).\n\nWith few steps, such as 4, LogSNR can cause ghosting: doubled or smeared arms, legs and bodies. For fewer than 8 steps use `unipc2_bh2_shifted`.\n\n`euler` with `magi2_shifted` works too."
+        "**Without a LoRA we suggest 16 steps.** This workflow is set to 8, which takes half the time; fast movement keeps its shape better with 16. With the DMD2 LoRA use 8.\n\n**Keep `sampler_name` on `unipc2_bh2_logsnr` and `scheduler` on `magi2_shifted`** (not `normal`).\n\nWith few steps, such as 4, LogSNR can cause ghosting: doubled or smeared arms, legs and bodies. For fewer than 8 steps use `unipc2_bh2_shifted`.\n\n`euler` with `magi2_shifted` works too."
       ],
       "color": "#432",
       "bgcolor": "#653"

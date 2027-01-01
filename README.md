@@ -90,18 +90,18 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 | --- | --- |
 | `sampler_name` | `unipc2_bh2_logsnr` |
 | `scheduler` | `magi2_shifted` |
-| `steps` | `8` |
+| `steps` | `16` for the best quality (our suggestion), `8` for half the time |
 | `video_shift` / `audio_shift` | `7` / `3` |
 | `speed_mode` / `grow` | `Exact` / `Off` |
 | `attention_backend` | `Mamad Attention` *(default: native INT8 CUDA, auto-falls back to `Flash H8` on other cards)* |
 
 Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with a LogSNR schedule for video and audio. `unipc2_bh2_shifted` is the same solver with the model's own schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
 
-> **Few steps:** with 4 steps, the LogSNR schedule can cause ghosting: doubled or smeared arms, legs and bodies, mostly in fast motion. Our 720p fight scene showed it at 4 steps with the DMD2 LoRA, with both Euler and UniPC2. With 8 steps and no LoRA we did not see it in the same scene. The workflows use LogSNR with 8 steps. For fewer steps choose `unipc2_bh2_shifted` or `euler`. Keep `scheduler` on `magi2_shifted` (not `normal`) in every case.
+> **Few steps:** with 4 steps, the LogSNR schedule can cause ghosting: doubled or smeared arms, legs and bodies, mostly in fast motion. Our 720p fight scene showed it at 4 steps with the DMD2 LoRA, with both Euler and UniPC2. With 8 steps and no LoRA we did not see it in the same scene. The workflows are set to LogSNR with 8 steps. **Without a LoRA we suggest 16** when you have the time: fast movement keeps its shape better. For fewer steps choose `unipc2_bh2_shifted` or `euler`. Keep `scheduler` on `magi2_shifted` (not `normal`) in every case.
 
 > **EntroPack 1.7b in very short clips:** at 1 second and 8 steps without a LoRA, things that move fast can melt. In our test (two scenes with movement, one seed) each of these fixed most of it: the DMD2 LoRA, EntroPack Per-Expert 1.8b, 16 steps, or a 5 second clip.
 
-**The [DMD2 LoRA](DISTILL_LORAS.md) is optional.** We recommend these settings without it: that is the model as it was made, and the LoRA is still in training. With the LoRA the settings stay the same: 8 steps, `unipc2_bh2_logsnr` and `magi2_shifted`.
+**The [DMD2 LoRA](DISTILL_LORAS.md) is optional.** We recommend these settings without it: that is the model as it was made, and the LoRA is still in training. With the LoRA use 8 steps; the rest stays the same: `unipc2_bh2_logsnr` and `magi2_shifted`.
 
 Our first 8-step test ran on an RTX 5090 with EntroPack 1.7b at 1280×720, 25 frames, 12.5 fps, seed 42. The run used eight model evaluations without LoRA, Spark, step reuse or a Refiner. Quality can vary with the scene and quantization.
 
