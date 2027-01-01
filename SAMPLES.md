@@ -2,6 +2,15 @@
 
 Made with the [ComfyUI nodes](https://github.com/alisson-anjos/MAGI-2-ComfyUI). Picture and sound come from the model in one run, so turn the sound on.
 
+## Experts Profiles: same scene, another style
+
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_r2v.mp4"><img src="assets/samples/experts_profile_r2v.jpg" width="95%" alt="A knight drinks in a tavern: realistic without a profile on the left, drawn with the anime profile on the right" /></a><br />
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_r2v.mp4"><strong>Play the video</strong></a> · Reference to video: same reference picture, prompt and seed, without a profile and with `anime`. The reference was a realistic picture of a knight. Per-Expert 1.8b with the DMD2 LoRA, 8 steps, 1280×720, no sound in this comparison
+</p>
+
+How it works: [Experts profiles](docs/EXPERTS_PROFILES.md)
+
 ## Side-by-side comparisons (PC RAM & cross-GPU)
 
 Measured with the v3 LoRA (`8 steps`, `896×512 → 1920×1088 @ 25 fps` with Refiner where noted). Click any thumbnail to play the video from Hugging Face.

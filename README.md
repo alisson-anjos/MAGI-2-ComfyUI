@@ -11,11 +11,16 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
 
 > **Experimental.** It works best in **short scenes**. In our 15 second test with fast movement, the profile also changed the scene, and feathers became soft. (We first blamed the profile for a bird that turned around and for misplaced claws. The model does that without a profile too.) Always compare with `strength` 0 and the same seed, and leave the profile off for a final long video if it looks worse. The example video was made with the first version; newer ones give a slightly different picture. We are still improving it.
 >
-> **Image to video:** with a real photo as the first frame, the anime profile changed almost nothing in our test. The same prompt and seed without the photo became a drawing, although the prompt asked for 35mm film and real skin. The first frame stays as it is, and the video follows its look. To get a style, try a first frame that already has it. (One scene, one seed, Per-Expert 3.4b with the DMD2 LoRA.)
+> **Image to video:** with a real photo as the first frame, the anime profile changed almost nothing in our test. The same prompt and seed without the photo became a drawing, although the prompt asked for 35mm film and real skin. The first frame stays as it is, and the video follows its look. To get a style, use the picture as a **reference** instead (reference to video, example below), or try a first frame that already has the style. (One scene, one seed, Per-Expert 3.4b with the DMD2 LoRA.)
 
 <p align="center">
   <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><img src="assets/samples/experts_profile_strength.jpg" width="85%" alt="The same scene without a profile, with the anime profile, with realism, and with strong anime" /></a><br />
   <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><strong>Play the video</strong></a> · One prompt, one seed, no style word: no profile, anime, realism and strong anime
+</p>
+
+<p align="center">
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_r2v.mp4"><img src="assets/samples/experts_profile_r2v.jpg" width="95%" alt="A knight drinks in a tavern: realistic without a profile on the left, drawn with the anime profile on the right" /></a><br />
+  <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_r2v.mp4"><strong>Play the video</strong></a> · Reference to video: same reference picture, prompt and seed, without a profile and with `anime`. The reference was a realistic picture of a knight. Per-Expert 1.8b with the DMD2 LoRA, 8 steps, 1280×720, no sound in this comparison
 </p>
 
 **It finds which parts of the experts work more for each style, and turns them up.** The result is a 38 MB file that you can share. It is not a LoRA and not an embedding: your prompt and the model files stay the same.
