@@ -33,7 +33,9 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
    | --- | --- |
    | `anime_v2.safetensors` | 2D anime, flatter colors and firmer lines than `anime`. **Set `last_step` to 4** (of 8): with all steps, one of our scenes got small colored dots. Made from 8 scenes, tested on 4 short scenes and one of 15 seconds with Per-Expert 1.8b and the DMD2 LoRA, not yet on other models. Known problem: a seagull had three wings in one test. In a second test with 4 seeds the big seagull was right in all 4 with this profile, and wrong in 1 of 4 without a profile but with anime words in the prompt. Lowering `strength` to 0.7 did not help the small birds. If something has a wrong shape, try another seed |
    | `anime.safetensors` | 2D anime with clean lines, the first version |
-   | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
+   | `realism_v2.safetensors` | Sharp live-action footage with fine detail. **Set `last_step` to 4** (of 8). Tested with Per-Expert 1.8b and the DMD2 LoRA, one seed each: 4 short scenes with the profile in all steps, and one of 15 seconds with `last_step` 4. It helps most when a video comes out like an illustration: a harbor that looked painted became a photo. In the 15 second flight the mountains and the mist looked more natural and the feathers stayed clean. Where the prompt already gives a realistic video, the change is small |
+   | `cartoon_3d.safetensors` | 3D animated film. **Experimental. Set `last_step` to 4** (of 8). Tested on 4 short scenes and on one scene with 4 seeds, same model and LoRA, not yet on long scenes. People and animals change the most; a dark sword fight changed little. Known problems: a fighter held two swords at once, and in 1 of 4 seeds a small bird in the background lost its shape at the end. If something has a wrong shape, try another seed |
+   | `realism.safetensors` | Live-action film. The first version. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
    > **Update to 0.2.27 or newer.** Making a profile stopped with an error from 0.2.22 to 0.2.26. Older versions could smear feathers, rock and clouds with `realism` (before 0.2.21) or made styles too weak (0.2.21 to 0.2.24). Now the experts may share the work in another way while every point of the picture keeps its total. In our four short scenes `anime` at `strength` 1 is strong again. **`realism` is still weak in one case:** in a 15 second scene whose prompt already asked for a realistic look, the stains were gone but feathers became softer than without a profile. Use `realism` for prompts that come out too much like a drawing, not for scenes that are already realistic. For cleaner texture set `last_step` to 4 of 8 steps.
 
@@ -133,6 +135,7 @@ Tips for a good profile:
 
 - **Mix the scenes**: people, action, animals and places. With faces only, the style can be weak in a landscape.
 - **Keep style words out of the scenes.** Put them in `style`.
+- **In `style`, write only how things are drawn.** Do not name people, body parts or objects. With "big expressive eyes" in the style, our first 3D profile put a person who was not in the prompt into a harbor. Without these words that did not happen in 5 clips. A horror style with blood in its words did not add blood either: write such things in your prompt.
 - **More scenes take longer.** 2 is the minimum and there is no maximum. Every 4 scenes are one more run.
 
 ## Time and size
