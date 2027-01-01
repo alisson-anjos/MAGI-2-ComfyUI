@@ -1526,7 +1526,8 @@ class MAGI2Refiner:
     DESCRIPTION = (
         "Optional, between the Sampler and Decode. Doubles the frame rate (e.g. 12.5 -> 25 fps or 25 -> 50 fps) "
         "and enlarges the clip (~2.1x, 2x, 1440p, 4K, or same size) in one step, with automatic RAM offload and "
-        "overlapping spatial/temporal tiling for high resolutions and smaller GPUs. The sound stays the same."
+        "overlapping spatial/temporal tiling for high resolutions and smaller GPUs. The sound stays the same. "
+        "Without the one-step LoRA it takes several steps, as the official refiner does."
     )
 
     @classmethod
@@ -1538,7 +1539,9 @@ class MAGI2Refiner:
                 "samples": ("MAGI2_SAMPLES",),
                 "positive": ("MAGI2_COND", {"tooltip": "The same prompt as the Sampler."}),
                 "refiner": (refiner.choices(False),),
-                "one_step_lora": (refiner.choices(True),),
+                "one_step_lora": ([*refiner.choices(True), refiner.NO_LORA], {
+                    "tooltip": "The LoRA makes the refiner finish in 1 step. 'none' runs it the official way: 5 steps with "
+                               "guidance, about 10 times slower."}),
                 "size": (refiner.SIZE_CHOICES, {
                     "tooltip": (
                         "Trained size (~2.1x, best from 896x512 -> 1920x1088), Exactly 2x (720p -> 1440p), "
@@ -1558,6 +1561,14 @@ class MAGI2Refiner:
                                               "tooltip": "0 = Auto (split long clips into overlapping time chunks when needed). Set > 0 to cap output seconds per chunk."}),
                 "picture_parts": ("INT", {"default": 0, "min": 0, "max": 16, "advanced": True,
                                           "tooltip": "0 = Auto (whole frame up to 1088p; automatic overlapping spatial tiles at 1440p/4K when memory is tight). 1 = force whole frame; 2+ = split into overlapping tiles."}),
+                "steps": ("INT", {"default": 0, "min": 0, "max": 50, "advanced": True,
+                                  "tooltip": "0 = Auto: 1 with the one-step LoRA, 5 without it (official). The LoRA was made for 1 step only."}),
+                "guidance": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 10.0, "step": 0.1, "advanced": True,
+                                       "tooltip": "How strongly the prompt is followed. 0 = Auto: 1 with the LoRA, 2 without it (official). Above 1, every step takes twice as long. Values between 0 and 1 are not allowed."}),
+                "shift": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 20.0, "step": 0.1, "advanced": True,
+                                    "tooltip": "Only for 2 steps or more. Higher spends more steps on shapes, lower on fine detail. 0 = Auto: 5 (official)."}),
+                "negative_prompt": ("STRING", {"default": "", "multiline": True, "advanced": True,
+                                               "tooltip": "What to avoid. Only used when guidance is above 1. Empty = the official negative prompt."}),
             },
         }
 
@@ -1574,6 +1585,10 @@ class MAGI2Refiner:
         enabled=True,
         seconds_at_once=0.0,
         picture_parts=0,
+        steps=0,
+        guidance=0.0,
+        shift=0.0,
+        negative_prompt="",
     ):
         import time
 
@@ -1587,6 +1602,11 @@ class MAGI2Refiner:
             print("[MAGI2-Refiner] Bypassed (enabled=False).", flush=True)
             return (samples,)
 
+        has_lora = one_step_lora != stage.NO_LORA
+        steps, guidance, shift, notes = stage.settings(has_lora, steps, guidance, shift)
+        for note in notes:
+            print(f"[MAGI2-Refiner] Warning: {note}.", flush=True)
+
         in_fps = float(samples["fps"])
         if abs(in_fps - 12.5) > 1e-3:
             print(
@@ -1598,17 +1618,25 @@ class MAGI2Refiner:
         device = mm.get_torch_device()
         width, height = stage.resolve_size(samples["width"], samples["height"], size)
         texts = positive.get("texts") or [positive["text"]]
+        avoid, negative = (negative_prompt or "").strip() or stage.OFFICIAL_NEGATIVE, None
         if text == "Plain prompt":
             from .backend.pipeline import encode_plain
 
             prompts = positive.get("prompts") or [positive["prompt"]]
-            texts = encode_plain(resolve_asset("text_encoder", "auto"), prompts, find_magi2_code_dir())
+            extra = [avoid] if guidance != 1 else []
+            texts = encode_plain(resolve_asset("text_encoder", "auto"), [*prompts, *extra], find_magi2_code_dir())
+            if extra:
+                negative = texts.pop()
+        elif guidance != 1:  # in the same form as the prompt
+            from .backend.pipeline import encode_text
+
+            negative = encode_text(resolve_asset("text_encoder", "auto"), avoid, find_magi2_code_dir())["text"]
         mm.unload_all_models()
         mm.soft_empty_cache()
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats(device)
         start = time.perf_counter()
-        weights = stage.load(stage.where(refiner), stage.where(one_step_lora), device)
+        weights = stage.load(stage.where(refiner), stage.where(one_step_lora) if has_lora else "", device)
         ready = time.perf_counter()
         bar = comfy.utils.ProgressBar(stage.LAYERS)
 
@@ -1630,6 +1658,10 @@ class MAGI2Refiner:
                 picture_parts=int(picture_parts),
                 progress=on_progress,
                 say=lambda msg: print(msg, flush=True),
+                steps=steps,
+                guidance=guidance,
+                shift=shift,
+                negative=negative,
             )
         finally:
             del weights
@@ -1637,7 +1669,7 @@ class MAGI2Refiner:
         shape = out["video_lat"].shape
         peak = torch.cuda.max_memory_allocated(device) / 2**30 if device.type == "cuda" else 0
         print(
-            f"[MAGI2-W4A8] Refiner: {width}x{height} at {out['fps']:g} fps, {shape[-3] * shape[-2] * shape[-1]:,} tokens in "
+            f"[MAGI2-W4A8] Refiner: {width}x{height} at {out['fps']:g} fps, {steps} step{'s' if steps > 1 else ''}, {shape[-3] * shape[-2] * shape[-1]:,} tokens in "
             f"{time.perf_counter() - ready:.1f}s, after {ready - start:.1f}s of loading | peak VRAM {peak:.1f} GiB",
             flush=True,
         )

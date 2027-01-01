@@ -137,7 +137,11 @@
       "text": "Plain prompt",
       "enabled": true,
       "seconds_at_once": 0.0,
-      "picture_parts": 0
+      "picture_parts": 0,
+      "steps": 0,
+      "guidance": 0.0,
+      "shift": 0.0,
+      "negative_prompt": ""
     }
   }
 }

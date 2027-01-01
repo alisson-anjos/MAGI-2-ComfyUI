@@ -76,4 +76,15 @@ A 5 s clip of 896x512 becomes 1920x1088. On an RTX 5090 that took 33 s with BF16
 - **Automatic memory management & tiling (advanced):** when a clip does not fit whole in VRAM (such as `1440p`, `4K`, long clips, or 8–16 GB GPUs), tokens and KV automatically offload to host RAM / row-streamed KV, and `seconds_at_once` (temporal chunks) + `picture_parts` (overlapping spatial tiles with feathered seams) split the work automatically — with OOM auto-split recovery if memory still runs out.
 - **Noise & motion:** keep `noise` at **`220`** (trained default) for clean motion — lowering it too far (e.g. `100–160`) can leave double-edge ghosting around fast-moving subjects from the temporal interpolation. Only lower it gently if static faces/character refs drift, or toggle `enabled` off to bypass the refiner while iterating. If you refine `1280x720 → 2560x1440 @ 25 fps` and want `1080p`, connect a standard ComfyUI `ImageScale` (Lanczos) after *Decode*.
 
+**Without the one-step LoRA:** set `one_step_lora` to `none`. The refiner then runs the way SandAI runs it: 5 steps, guidance 2, shift 5. Every step reads the clip twice, one time after the other, so it takes about 10 times as long as 1 step with the LoRA. The VRAM should stay about the same. Try it when the 1-step result shows artifacts. The quality of the two was not compared here yet.
+
+| Advanced setting | `0` or empty means | Notes |
+| --- | --- | --- |
+| `steps` | 1 with the LoRA, 5 without it | The LoRA was made for 1 step only |
+| `guidance` | 1 with the LoRA, 2 without it | `1` turns it off and halves the time of a step |
+| `shift` | 5 | Only for 2 steps or more |
+| `negative_prompt` | the official negative prompt | Only read when `guidance` is above 1 |
+
+The automatic values come from the [official refiner settings](https://github.com/SandAI-org/MAGI-2-preview/blob/main/configs/magi2_refiner.json). The steps use the same UniPC solver.
+
 Start from 896x512 @ 12.5 fps when targeting 1080p directly: base sampling is ~2x faster and hits the refiner's native `1920x1088 @ 25 fps` target in one pass.
