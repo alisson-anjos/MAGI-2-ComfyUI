@@ -59,7 +59,8 @@ ComfyUI/models/
 │                       Wan2.2_VAE.pth                        only for pictures and references
 ├── audio_vae/          magi2_audio_vae.safetensors           makes the sound
 ├── vae_approx/         lighttaew2_2_v2.safetensors           optional, a sharp preview
-└── loras/              magi2_dmd2_v3_4-6step_WIP_g0042.safetensors   optional, for 6 to 8 steps
+├── loras/              magi2_dmd2_v3_4-6step_WIP_g0042.safetensors   optional, for 6 to 8 steps
+└── magi2-profiles/     anime_v2.safetensors and others       optional, experts profiles (styles)
 ```
 
 Every field of the nodes can stay on `auto`: the files are found by themselves.
