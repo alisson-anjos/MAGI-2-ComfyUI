@@ -475,7 +475,7 @@
       "color": "#2a3a4a",
       "bgcolor": "#1b2733",
       "widgets_values": [
-        "| `strength` | Result |\n| --- | --- |\n| 0 | off, the normal model |\n| 0.5 | a lighter push |\n| **1** | **normal, start here** |\n| 1.4 | the strongest, above it almost nothing changes |\n| below 0 | away from the style |\n\nTo compare, make the video again with `strength` 0 and the same seed.\n\nThe scene changes a little too, not only the style.\n\nFor the cleanest fine texture set `last_step` to 4 of 8 steps.\n\nUse version 0.2.27 or newer: older ones damaged fine texture or made the style too weak."
+        "| `strength` | Result |\n| --- | --- |\n| 0 | off, the normal model |\n| 0.5 | a lighter push |\n| **1** | **normal, start here** |\n| 1.4 | the strongest, above it almost nothing changes |\n| below 0 | away from the style |\n\nTo compare, make the video again with `strength` 0 and the same seed.\n\nThe scene changes a little too, not only the style.\n\nFor the cleanest fine texture set `last_step` to 4 of 8 steps.\n\nUse version 0.2.27 or newer: older ones damaged fine texture or made the style too weak.\n\n**Image to video:** a real photo as the first frame holds the look of the whole video. Use a first frame that already has the style."
       ]
     }
   ],

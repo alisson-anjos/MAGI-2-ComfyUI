@@ -3,6 +3,8 @@
 [Back to the README](../README.md)
 
 > **Experimental.** It works best in **short scenes**. In our 15 second test with fast movement, the profile also changed the scene, and feathers became soft. (We first blamed the profile for a bird that turned around and for misplaced claws. The model does that without a profile too.) Always compare with `strength` 0 and the same seed, and leave the profile off for a final long video if it looks worse. The example video was made with the first version; newer ones give a slightly different picture. We are still improving it.
+>
+> **Image to video:** with a real photo as the first frame, the anime profile changed almost nothing in our test. The same prompt and seed without the photo became a drawing, although the prompt asked for 35mm film and real skin. The first frame stays as it is, and the video follows its look. To get a style, try a first frame that already has it. (One scene, one seed, Per-Expert 3.4b with the DMD2 LoRA.)
 
 **In short: it finds which parts of the experts work more for each style, and turns them up.**
 
