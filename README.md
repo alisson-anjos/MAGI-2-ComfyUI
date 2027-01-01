@@ -9,7 +9,7 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
 
 ## New: Experts Profiles (experimental), change the style without a LoRA
 
-> **Experimental.** It works best in **short scenes**. In our 15 second test with fast movement, the profile also changed the scene and the movement: a bird turned around, its claws were in the wrong place, and feathers became soft. Always compare with `strength` 0 and the same seed, and leave the profile off for a final long video if it looks worse. The example video was made with the first version; newer ones give a slightly different picture. We are still improving it.
+> **Experimental.** It works best in **short scenes**. In our 15 second test with fast movement, the profile also changed the scene, and feathers became soft. (We first blamed the profile for a bird that turned around and for misplaced claws. The model does that without a profile too.) Always compare with `strength` 0 and the same seed, and leave the profile off for a final long video if it looks worse. The example video was made with the first version; newer ones give a slightly different picture. We are still improving it.
 
 <p align="center">
   <a href="https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/samples/experts_profile_strength.mp4"><img src="assets/samples/experts_profile_strength.jpg" width="85%" alt="The same scene without a profile, with the anime profile, with realism, and with strong anime" /></a><br />
@@ -98,6 +98,8 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 Leave the optional SAMPLER and SIGMAS inputs disconnected. The [UniPC method](https://arxiv.org/abs/2302.04867) is general. This **MAGI-2-specific implementation** uses second-order BH2 with a LogSNR schedule for video and audio. `unipc2_bh2_shifted` is the same solver with the model's own schedule. ComfyUI's standard `uni_pc_bh2` uses a different schedule and solver configuration.
 
 > **Few steps:** with 4 steps, the LogSNR schedule can cause ghosting: doubled or smeared arms, legs and bodies, mostly in fast motion. Our 720p fight scene showed it at 4 steps with the DMD2 LoRA, with both Euler and UniPC2. With 8 steps and no LoRA we did not see it in the same scene. The workflows use LogSNR with 8 steps. For fewer steps choose `unipc2_bh2_shifted` or `euler`. Keep `scheduler` on `magi2_shifted` (not `normal`) in every case.
+
+> **EntroPack 1.7b in very short clips:** at 1 second and 8 steps without a LoRA, things that move fast can melt. In our test (two scenes with movement, one seed) each of these fixed most of it: the DMD2 LoRA, EntroPack Per-Expert 1.8b, 16 steps, or a 5 second clip.
 
 **The [DMD2 LoRA](DISTILL_LORAS.md) is optional.** We recommend these settings without it: that is the model as it was made, and the LoRA is still in training. With the LoRA the settings stay the same: 8 steps, `unipc2_bh2_logsnr` and `magi2_shifted`.
 
