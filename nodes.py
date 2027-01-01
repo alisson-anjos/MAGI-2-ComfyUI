@@ -2082,6 +2082,111 @@ class MAGI2CreateExpertsProfile:
         return {"ui": {"text": [summary]}, "result": (samples, summary)}
 
 
+class MAGI2CreateExpertsProfileFromVideos:
+    CATEGORY = "MAGI-2"
+    RETURN_TYPES = ("MAGI2_SAMPLES", "STRING")
+    RETURN_NAMES = ("samples", "summary")
+    OUTPUT_TOOLTIPS = (
+        "The clips of the last run: first yours, as the model saw them, then the ones they were compared with. Connect to MAGI-2 · Decode Batch.",
+        "Where the profile was saved, its size and the time.",
+    )
+    FUNCTION = "create"
+    OUTPUT_NODE = True
+    DESCRIPTION = (
+        "Makes an experts profile from your own videos or pictures. The model looks at them and at the same scenes in another "
+        "look, and the profile keeps which neurons work more in yours. Experimental. Works with every model except Ternary."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        words = MAGI2CreateExpertsProfile.INPUT_TYPES()["required"]
+        return {
+            "required": {
+                "model": words["model"],
+                "text_encoder": words["text_encoder"],
+                "vae": (choices_for("vae"), {"tooltip": "Wan2.2_VAE.pth, the one for a first frame. It turns your videos into what the model reads."}),
+                "file_name": words["file_name"],
+                "folder": ("STRING", {"default": "", "tooltip": "Full path of a folder with 2 or more videos or pictures in ONE look and with different scenes. One second from the middle of every video is used, cut to 16:9. With a picture in the folder, every file counts as one picture. 4 to 8 are a good start."}),
+                "descriptions": ("STRING", {
+                    "default": "", "multiline": True,
+                    "tooltip": "Leave it empty when every file has a text file with the same name beside it: 1.png and 1.txt, 2.mp4 and 2.txt. Or write here what every file shows, in the order of the file names, with a line with only --- between them. No words about style.",
+                }),
+                "look": ("STRING", {"default": "", "tooltip": "A few words that name the look of your files, for example: 2D anime, clean line art. Without them people can stay realistic. Only how things are drawn: a person or an object named here can show up in every video."}),
+                "compare_with": words["compare_with"],
+                "steps": words["steps"],
+                "seed": words["seed"],
+            },
+            "optional": {
+                "compare_folder": ("STRING", {"default": "", "tooltip": "Optional. A folder with as many files in the other look, ideally the same scenes. They replace the clips made from compare_with, which saves about half of the time."}),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID"},
+        }
+
+    def create(self, model: dict, text_encoder: str, vae: str, file_name: str, folder: str, descriptions: str,
+               look: str, compare_with: str, steps: int = 8, seed: int = 42, compare_folder: str = "", unique_id=None):
+        from .backend.experts_profile import ProfileRecorder
+        from .backend.monitor import notify
+        from .backend.paths import new_profile_path
+        from .backend.pipeline import encode_text_batch
+        from .backend.profile_videos import encode_clips, find_videos, length
+
+        _not_ternary(model)
+        path = new_profile_path(file_name)
+        mine = find_videos(folder, descriptions)
+        texts = [text for _, text in mine]
+        others = []
+        if compare_folder.strip():
+            others = find_videos(compare_folder, default=texts)
+            if len(others) != len(mine):
+                raise ValueError(f"Both folders need the same number of files: {len(mine)} and {len(others)}.")
+        elif not compare_with.strip():
+            raise ValueError("Describe the other look in compare_with, or give a compare_folder.")
+        look, other_look = look.strip().rstrip("."), compare_with.strip().rstrip(".")
+        if look and not other_look:
+            raise ValueError("With words in look, describe the other look in compare_with too.")
+        encoder, code_dir = resolve_asset("text_encoder", text_encoder), find_magi2_code_dir()
+        width, height = 1280, 720
+        seconds, frames = length([p for p, _ in mine + others])
+        latent = {"width": width, "height": height, "seconds": seconds, "fps": 12.5, "batch_size": 1}
+        clips = encode_clips(resolve_asset("vae", vae), [p for p, _ in mine + others], width, height, frames, code_dir)
+        clean, clean_others = clips[: len(mine)], clips[len(mine) :]
+        settings = dict(steps=steps, unique_id=unique_id, sampler_name="unipc2_bh2_logsnr", scheduler="magi2_shifted", speed_mode="Exact")
+        recorder = ProfileRecorder([])
+        notify(unique_id, profile={"reset": True})
+        recorder.on_layer = lambda learned: notify(unique_id, profile=learned)
+        # Never one video alone in a run: the last run takes two when one would be left.
+        starts = [i for i in range(0, len(mine), 4)]
+        if len(mine) - starts[-1] == 1:
+            starts[-1] -= 1
+        for n, (lo, hi) in enumerate(zip(starts, starts[1:] + [len(mine)])):
+            run_seed = (seed + n * 1000) % 2**64
+            label = f"Run {n + 1} of {len(starts)}"
+            if others:
+                other_texts, other_clean = [text for _, text in others[lo:hi]], clean_others[lo:hi]
+            else:
+                notify(unique_id, run=f"{label}: clips to compare with")
+                positive = encode_text_batch(encoder, [f"{other_look}. {text}" for text in texts[lo:hi]], code_dir)
+                plain = {k: v for k, v in model.items() if k != "experts_profile"}
+                made, _ = MAGI2Sampler().sample(plain, positive, latent, seed=run_seed, **settings)
+                other_texts, other_clean = texts[lo:hi], made["video_lats"]
+            notify(unique_id, run=f"{label}: looks at your videos")
+            print(f"[MAGI2-Profile] {label}: looks at {hi - lo} file(s) in both looks", flush=True)
+            my_texts = texts[lo:hi]
+            if look:  # the words of both looks, as in the profiles made from text
+                my_texts, other_texts = [f"{look}. {t}" for t in my_texts], [f"{other_look}. {t}" for t in other_texts]
+            positive = encode_text_batch(encoder, my_texts + other_texts, code_dir)
+            recorder.groups = [1] * (hi - lo) + [0] * (hi - lo)
+            recorder.clean = clean[lo:hi] + list(other_clean)
+            # Evenly spread noise: with the usual shift most steps are nearly pure noise, where both looks are the same.
+            samples, report = MAGI2Sampler().sample({**model, "experts_profile": recorder}, positive, latent, seed=run_seed, video_shift=1.0,
+                                                    audio_shift=1.0, **settings)
+        recorder.save(path, {"style": look or ("from pictures" if frames == 1 else "from videos"), "compared_with": "files" if others else compare_with.strip(), "scenes": texts,
+                             "steps": int(steps), "seed": int(seed), "model": os.path.basename(str(model["model_path"]))})
+        summary = f"Profile saved: {path.name} ({path.stat().st_size / 1e6:.0f} MB). Press R and choose it in MAGI-2 · Use Experts Profile.\n{report}"
+        print(f"[MAGI2-Profile] {summary}", flush=True)
+        return {"ui": {"text": [summary]}, "result": (samples, summary)}
+
+
 _REGISTRY = [
     # Clean V2 workflow nodes
     (MAGI2HardwareAdvisor, "MAGI-2 · Hardware Advisor"),
@@ -2104,6 +2209,7 @@ _REGISTRY = [
     (MAGI2SmallStart, "MAGI-2 · Grow: Own Sizes (Experimental)"),
     (MAGI2UseExpertsProfile, "MAGI-2 · Use Experts Profile"),
     (MAGI2CreateExpertsProfile, "MAGI-2 · Create Experts Profile"),
+    (MAGI2CreateExpertsProfileFromVideos, "MAGI-2 · Create Experts Profile from Videos or Pictures"),
     # Legacy V1 nodes kept for 100% backward compatibility with saved workflows
     (MAGI2W4A8BlockSwap, "MAGI-2 · Memory & Swap (Legacy)"),
     (MAGI2W4A8ModelLoader, "MAGI-2 · Load Model (Legacy)"),

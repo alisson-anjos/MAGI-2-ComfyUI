@@ -238,6 +238,7 @@ class ProfileRecorder:
         self.work: dict[int, Tensor] = {}
         self._card = None
         self.on_layer = None  # called with what was learned about a layer so far
+        self.clean: list[Tensor] | None = None  # the finished latent of every clip, to learn from videos that exist
 
     def begin_layer(self, li: int, device, num_experts: int, d_expert: int, heads: int = 16) -> None:
         self._li, self._head = li, None

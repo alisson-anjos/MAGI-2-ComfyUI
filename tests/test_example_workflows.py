@@ -53,7 +53,7 @@ def main() -> int:
 
     class_map = mod.NODE_CLASS_MAPPINGS
     wf_files = sorted(EXAMPLES.glob("*.json"))
-    assert len(wf_files) == 30, f"Expected 30 example workflows, found {len(wf_files)}"
+    assert len(wf_files) == 32, f"Expected 32 example workflows, found {len(wf_files)}"
     # Audit dropdowns with the example checkpoints available even on CPU-only CI.
     paths = sys.modules[mod.__name__ + ".backend.paths"]
     discover = paths.discover_models

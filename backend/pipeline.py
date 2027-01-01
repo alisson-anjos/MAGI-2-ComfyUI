@@ -1911,10 +1911,22 @@ def sample_latents(
                     ticks[0] = start_step * total_layers
                     print(f"[MAGI2-W4A8] Resuming batched run from checkpoint at step {start_step + 1}/{steps} ({ckpt_path.name})", flush=True)
 
+            clean = getattr(profile, "clean", None)  # videos an experts profile learns from
+            if clean is not None:
+                if len(clean) != batch_n or any(c.shape != v.shape for c, v in zip(clean, videos)):
+                    raise ValueError(f"The videos do not fit this run: {[tuple(c.shape) for c in clean]} for {batch_n} x {tuple(videos[0].shape)}.")
+                from .small_start import add_noise
+
+                clean, half = [c.to(videos[0]) for c in clean], batch_n // 2
+                # Both looks of a scene get the same noise: what is left to measure is the look.
+                noises = [videos[k % half] if batch_n == 2 * half else videos[k] for k in range(batch_n)]
+
             for i in range(start_step, int(steps)):
                 check_interrupted()
                 backend.set(step_backend(attention_backend, spark_warmup, sigmas_sched, step=i))
                 t_s = time.time()
+                if clean is not None:  # the model only looks at them: every step starts from the video itself, with its noise
+                    videos = [add_noise(c, n, float(video_ts[i])) for c, n in zip(clean, noises)]
                 video_t = video_ts[i].repeat(T)
                 if ff_dev is not None:
                     video_t[0] = 0
@@ -2019,7 +2031,7 @@ def sample_latents(
                 )
             if ckpt_path is not None:
                 ckpt_path.unlink(missing_ok=True)
-            video_cpus = [v.detach().cpu() for v in videos]
+            video_cpus = [v.detach().cpu() for v in (videos if clean is None else clean)]
             audio_cpus = [a.detach().cpu() for a in audios]
             del videos, audios, ropes_u, ctxs_u, trows_u, ropes, ctxs, text_rows_list
     finally:
