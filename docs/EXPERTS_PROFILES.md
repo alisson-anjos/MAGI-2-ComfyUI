@@ -31,7 +31,7 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
 
    | File | Style |
    | --- | --- |
-   | `anime_v2.safetensors` | 2D anime, flatter colors and firmer lines than `anime`. **Set `last_step` to 4** (of 8): with all steps, one of our scenes got small colored dots. Made from 8 scenes, tested on 4 short scenes with Per-Expert 1.8b and the DMD2 LoRA, not yet on other models. Known problem: in one scene a seagull had three wings. If something has a wrong shape, try another seed |
+   | `anime_v2.safetensors` | 2D anime, flatter colors and firmer lines than `anime`. **Set `last_step` to 4** (of 8): with all steps, one of our scenes got small colored dots. Made from 8 scenes, tested on 4 short scenes and one of 15 seconds with Per-Expert 1.8b and the DMD2 LoRA, not yet on other models. Known problem: a seagull had three wings in one test. In a second test with 4 seeds the big seagull was right in all 4 with this profile, and wrong in 1 of 4 without a profile but with anime words in the prompt. Lowering `strength` to 0.7 did not help the small birds. If something has a wrong shape, try another seed |
    | `anime.safetensors` | 2D anime with clean lines, the first version |
    | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
