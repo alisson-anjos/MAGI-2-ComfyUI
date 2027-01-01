@@ -81,8 +81,7 @@ def schedule(lora_specs: Sequence[dict] | None, steps: int) -> Tensor:
 def load_lora_entries(lora_specs: Sequence[dict]) -> dict[str, list[tuple[Tensor, Tensor, float, int, int]]]:
     """Load one or more ``{"path": Path|str, "strength": float}`` LoRAs onto CPU BF16. ``first_step`` and ``last_step``,
     counted from 1, limit a LoRA to some steps; a ``last_step`` of 0 is the end."""
-    from safetensors import safe_open
-    from safetensors.torch import load_file
+    from .pread_safetensors import open_safetensors
 
     mapping: dict[str, list[tuple[Tensor, Tensor, float, int, int]]] = {}
     for spec in lora_specs:
@@ -93,9 +92,9 @@ def load_lora_entries(lora_specs: Sequence[dict]) -> dict[str, list[tuple[Tensor
         if not path.is_file():
             raise FileNotFoundError(f"MAGI-2 LoRA file not found: {path}")
 
-        with safe_open(str(path), framework="pt", device="cpu") as f:
+        with open_safetensors(path) as f:
             meta = f.metadata() or {}
-        tensors = load_file(str(path), device="cpu")
+            tensors = {name: f.get_tensor(name) for name in f.keys()}
 
         global_alpha: float | None = None
         if "lora_alpha" in meta:

@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import EXPERTS, HEADS, INDEX, LAYERS, SLAB, Original, free_gb, gpu, header, importance, lowest_bits, plan_bits  # noqa: E402
+from common import EXPERTS, HEADS, INDEX, LAYERS, SLAB, Original, free_gb, gpu, header, importance, lowest_bits, open_weights, plan_bits  # noqa: E402
 
 EXPERT_VALUES = HEADS * EXPERTS * 36 * (4096 * 512 + 512 * 2048)  # weights in the routed experts of the whole model
 SETTINGS = "make_settings.json"
@@ -67,11 +67,10 @@ class Maker:
                          "permuted": bool(self.plan), "chunks": chunks}
 
     def convert(self, source: Path, target: Path) -> None:
-        from safetensors import safe_open
         from safetensors.torch import save_file
 
         torch, tensors, about = self.torch, {}, {}
-        with safe_open(str(source), framework="pt", device="cpu") as file:
+        with open_weights(source) as file:
             for name in file.keys():
                 layer = int(name.split(".")[2]) if name.startswith("block.layers.") else -1
                 if name.endswith((".moe_mlp.W_gate_up", ".moe_mlp.W_down")):

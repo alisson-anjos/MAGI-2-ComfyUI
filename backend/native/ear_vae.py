@@ -43,7 +43,7 @@ try:
     from flash_attn import flash_attn_func
 except ImportError:  # replaced with PyTorch attention by ensure_magi2_imports()
     flash_attn_func = None
-from safetensors.torch import load_file
+from ..pread_safetensors import load_tensors
 from torch import nn
 
 # The published weights were saved through the deprecated ``torch.nn.utils.weight_norm`` (``weight_g`` / ``weight_v``);
@@ -328,7 +328,7 @@ class AudioVAE:
         self.vae.load_state_dict(torch.load(weights, map_location="cpu", weights_only=False))
         self.vae.to(device).eval().requires_grad_(False)
 
-        stats = load_file(stats_path)
+        stats = load_tensors(stats_path)
         self.mean = stats["mean"].float().to(device).view(1, -1, 1)
         self.std = stats["std"].float().to(device).view(1, -1, 1)
 

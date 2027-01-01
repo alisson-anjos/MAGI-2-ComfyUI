@@ -793,15 +793,19 @@ def load(path: str, adapter: str = "", device="cuda"):
     """Keep INT8 projections packed in host memory until their layer runs."""
     import json
     from . import refiner_quant as quant
-    from safetensors import safe_open
+    from .pread_safetensors import load_tensors, open_safetensors
 
     low = {}
     if adapter:
         if str(adapter).endswith(".safetensors"):
-            from safetensors.torch import load_file
-            low = load_file(str(adapter))
+            low = load_tensors(adapter)
         else:
-            low = torch.load(str(adapter), map_location="cpu", weights_only=True, mmap=True)
+            try:
+                low = torch.load(str(adapter), map_location="cpu", weights_only=True, mmap=True)
+            except FileNotFoundError:
+                raise
+            except (OSError, RuntimeError, MemoryError):   # no room to map it (Windows error 1455)
+                low = torch.load(str(adapter), map_location="cpu", weights_only=True)
     layers, ends, used = [{} for _ in range(LAYERS)], {}, 0
     is_cuda = torch.device(device).type == "cuda"
     can_pin = is_cuda and _free_ram_bytes() > 20e9
@@ -815,7 +819,7 @@ def load(path: str, adapter: str = "", device="cuda"):
         return t.clone()
 
     for file in _files(path):
-        with safe_open(str(file), "pt") as f:
+        with open_safetensors(file) as f:
             meta = f.metadata() or {}
             fmt = meta.get("magi2_refiner")
             if fmt and fmt != quant.FORMAT:

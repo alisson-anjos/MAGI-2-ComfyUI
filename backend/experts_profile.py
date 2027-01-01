@@ -61,9 +61,9 @@ def expert_order(model_path: str | Path) -> dict[int, Tensor] | None:
 
     Every expert has its own row in the router, and no quantization changes it much. The rows of the original model are
     in ``IDS_FILE``: the nearest one says which expert it is. So a model may keep its experts in any order."""
-    from safetensors.torch import load_file
+    from .pread_safetensors import load_tensors
 
-    ids = load_file(str(IDS_FILE))["ids"].float()  # [layer - 2, head, expert, columns]
+    ids = load_tensors(IDS_FILE)["ids"].float()  # [layer - 2, head, expert, columns]
     layers, read = _router_weights(model_path)
     if not layers:
         raise ValueError(f"Experts profiles do not work with {Path(model_path).name}: it has no router of MAGI-2.")
@@ -124,11 +124,11 @@ class ExpertsProfile:
     """Gives the neurons of a profile more or less strength."""
 
     def __init__(self, path: str | Path, strength: float, first_step: int = 1, last_step: int = 0) -> None:
-        from safetensors import safe_open
+        from .pread_safetensors import open_safetensors
 
         self.path, self.strength = Path(path), float(strength)
         self.first_step, self.last_step = int(first_step), int(last_step)  # last 0 = to the end
-        with safe_open(str(self.path), framework="pt") as f:
+        with open_safetensors(self.path) as f:
             meta = f.metadata() or {}
             if meta.get("format") != FORMAT:
                 raise ValueError(f"{self.path.name} is not a MAGI-2 experts profile.")

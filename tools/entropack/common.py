@@ -33,6 +33,18 @@ CURVE = np.array([
 # --- files ------------------------------------------------------------------------------------------------------
 
 
+def open_weights(path: Path):
+    """``safe_open``, or an ordinary reader when the system cannot map a file this large."""
+    import sys
+
+    root = str(Path(__file__).resolve().parents[2])
+    if root not in sys.path:
+        sys.path.append(root)
+    from backend.pread_safetensors import open_safetensors
+
+    return open_safetensors(path)
+
+
 def header(path: Path) -> dict:
     """The header of a .safetensors file. Raises ValueError when the file is not complete."""
     with open(path, "rb") as file:

@@ -18,17 +18,15 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import EXPERTS, HEADS, INDEX, SLAB, Original, gpu, importance  # noqa: E402
+from common import EXPERTS, HEADS, INDEX, SLAB, Original, gpu, importance, open_weights  # noqa: E402
 
 
 def measure_layer(torch, ep, model: Path, source: Path, layer: int, weights) -> dict:
     """Errors are squared and relative: 0 is identical to the original, 1 is as large as the signal itself."""
-    from safetensors import safe_open
-
     base = f"block.layers.{layer}.mlp.moe_mlp."
     part = json.loads((model / INDEX).read_text(encoding="utf-8"))["weight_map"][f"{base}W_gate_up{SLAB}000"]
     errors, unpack, packed, values, shared = [], 0.0, 0, 0, []
-    with safe_open(str(model / part), framework="pt", device="cpu") as new, safe_open(str(source), framework="pt", device="cpu") as old:
+    with open_weights(model / part) as new, open_weights(source) as old:
         about = json.loads(new.metadata()["entropack_meta"])
 
         def decode(name: str, chunk: dict, k: int):
