@@ -651,11 +651,7 @@ def encode_references(
     if audios:
         if audio_decoder_path is None:
             raise ValueError("audio_decoder_path is required to encode reference audio.")
-        from .native.ear_vae import AudioVAE
-
-        audio_dir = audio_decoder_path.parent.parent if audio_decoder_path.is_file() else audio_decoder_path
-        stats_path = find_audio_stats(audio_dir, code_dir, audio_stats_override)
-        audio_vae = AudioVAE(str(audio_dir), str(stats_path), device=device)
+        audio_vae = _audio_decoder(audio_decoder_path, audio_decoder_path, code_dir, audio_stats_override, device)
         try:
             for path, own in zip(audios, own_track):
                 check_interrupted()
@@ -2074,6 +2070,17 @@ def _tile_weight_1d(length: int, overlap: int, is_start: bool, is_end: bool) -> 
     return w
 
 
+def _audio_decoder(path: Path, near: Path, code_dir: Path, stats_override: str, device: torch.device):
+    """The sound decoder: one file that holds everything, or the earlier download with its statistics in another file."""
+    from .native.ear_vae import AudioVAE
+
+    path = Path(path)
+    if path.is_dir():
+        path = path / "pretrained_weight" / "ear_vae_44k.pyt"
+    whole = path.suffix.lower() == ".safetensors" and not (stats_override or "").strip()
+    return AudioVAE(str(path), None if whole else str(find_audio_stats(near, code_dir, stats_override)), device=device)
+
+
 def _video_decoder(path: str | Path, device: torch.device):
     """The small TurboVAED, or the full Wan 2.2 decoder for a ``.pth`` file."""
     if Path(path).suffix.lower() == ".pth":
@@ -2149,8 +2156,6 @@ def _decode_video_tiled(
 def encode_guide_audio(audio: dict, audio_decoder_path: Path, code_dir: Path, audio_stats_override: str = "") -> dict:
     """ComfyUI AUDIO -> latents that stay clean while the video is made, and the sound itself for the finished clip."""
     ensure_magi2_imports(code_dir)
-    from .native.ear_vae import AudioVAE
-
     wave_in = audio["waveform"]
     wave_in = (wave_in[0] if wave_in.ndim == 3 else wave_in).float().cpu()
     wave_in = wave_in[:1].repeat(2, 1) if wave_in.shape[0] == 1 else wave_in[:2]
@@ -2167,8 +2172,7 @@ def encode_guide_audio(audio: dict, audio_decoder_path: Path, code_dir: Path, au
 
     device = get_device()
     free_memory(device, unload_models=True)
-    audio_dir = audio_decoder_path.parent.parent if audio_decoder_path.is_file() else audio_decoder_path
-    vae = AudioVAE(str(audio_dir), str(find_audio_stats(audio_dir, code_dir, audio_stats_override)), device=device)
+    vae = _audio_decoder(audio_decoder_path, audio_decoder_path, code_dir, audio_stats_override, device)
     try:
         latents = vae.encode(wave_in).detach().float().cpu()
     finally:
@@ -2205,7 +2209,6 @@ def decode_samples(
     code_dir: Path = samples["code_dir"]
     ensure_magi2_imports(code_dir)
     from .native.config import load_config
-    from .native.ear_vae import AudioVAE
     from .native.sampling import tail_frames
 
     device = get_device()
@@ -2215,10 +2218,6 @@ def decode_samples(
 
     cfg = load_config(str(NATIVE_CONFIG))
     ec = cfg.evaluation_config
-    stats_path = find_audio_stats(samples["model_path"], code_dir, audio_stats_override)
-
-    # Support either EAR_VAE folder or direct .pyt file
-    audio_dir = audio_decoder_path.parent.parent if audio_decoder_path.is_file() else audio_decoder_path
     use_tile = int(samples.get("recommended_tile_size", 512)) if int(tile_size) < 0 else int(tile_size)
     fps_f = float(samples["fps"])
 
@@ -2243,7 +2242,7 @@ def decode_samples(
     if tail > 0:
         frames = torch.cat([frames, frames[-1:].repeat(tail, 1, 1, 1)], dim=0)
 
-    audio_vae = AudioVAE(str(audio_dir), str(stats_path), device=device)
+    audio_vae = _audio_decoder(audio_decoder_path, samples["model_path"], code_dir, audio_stats_override, device)
     waveform = audio_vae.decode(sel_aud.to(device)).float().cpu()  # [2, S]
     sr = int(audio_vae.sample_rate)
     stats = mem_str(device)
@@ -2269,7 +2268,6 @@ def decode_samples_batch(
     code_dir: Path = samples["code_dir"]
     ensure_magi2_imports(code_dir)
     from .native.config import load_config
-    from .native.ear_vae import AudioVAE
     from .native.sampling import tail_frames
 
     device = get_device()
@@ -2279,8 +2277,6 @@ def decode_samples_batch(
 
     cfg = load_config(str(NATIVE_CONFIG))
     ec = cfg.evaluation_config
-    stats_path = find_audio_stats(samples["model_path"], code_dir, audio_stats_override)
-    audio_dir = audio_decoder_path.parent.parent if audio_decoder_path.is_file() else audio_decoder_path
     use_tile = int(samples.get("recommended_tile_size", 512)) if int(tile_size) < 0 else int(tile_size)
     fps_f = float(samples["fps"])
     tail = tail_frames(fps_f)
@@ -2306,7 +2302,7 @@ def decode_samples_batch(
         free_memory(device, unload_models=False)
 
     audios_list: list[dict] = []
-    audio_vae = AudioVAE(str(audio_dir), str(stats_path), device=device)
+    audio_vae = _audio_decoder(audio_decoder_path, samples["model_path"], code_dir, audio_stats_override, device)
     try:
         sr = int(audio_vae.sample_rate)
         for i, alat in enumerate(aud_lats):

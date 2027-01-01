@@ -503,10 +503,10 @@ class MAGI2W4A8Decode:
             "required": {
                 "samples": ("MAGI2_SAMPLES",),
                 "video_decoder": (choices_for("video_decoder"), {
-                    "tooltip": "turbo_vae folder inside models/vae/ (models/magi2/ also supported).",
+                    "tooltip": "auto takes magi2_video_vae.safetensors in models/vae.",
                 }),
                 "audio_decoder": (choices_for("audio_decoder"), {
-                    "tooltip": "ear_vae folder or ear_vae_44k.pyt inside models/vae/ (models/magi2/ also supported).",
+                    "tooltip": "auto takes magi2_audio_vae.safetensors in models/audio_vae.",
                 }),
                 "tile_size": ("INT", {
                     "default": -1, "min": -1, "max": 2048, "step": 1,
@@ -627,10 +627,10 @@ class MAGI2W4A8DecodeBatch:
             "required": {
                 "samples": ("MAGI2_SAMPLES",),
                 "video_decoder": (choices_for("video_decoder"), {
-                    "tooltip": "turbo_vae folder inside models/vae/ (models/magi2/ also supported).",
+                    "tooltip": "auto takes magi2_video_vae.safetensors in models/vae.",
                 }),
                 "audio_decoder": (choices_for("audio_decoder"), {
-                    "tooltip": "ear_vae folder or ear_vae_44k.pyt inside models/vae/ (models/magi2/ also supported).",
+                    "tooltip": "auto takes magi2_audio_vae.safetensors in models/audio_vae.",
                 }),
                 "tile_size": ("INT", {
                     "default": -1, "min": -1, "max": 2048, "step": 1,
@@ -766,7 +766,7 @@ class MAGI2W4A8EncodeReferences:
                     "tooltip": "Wan2.2_VAE.pth inside models/vae/ (models/magi2/ also supported) for image/video references.",
                 }),
                 "audio_decoder": (choices_for("audio_decoder"), {
-                    "tooltip": "ear_vae folder or ear_vae_44k.pyt inside models/vae/ (models/magi2/ also supported) for audio references.",
+                    "tooltip": "auto takes magi2_audio_vae.safetensors in models/audio_vae. It reads the audio references.",
                 }),
             },
             "optional": {
@@ -1170,8 +1170,7 @@ class MAGI2EmptyLatent:
                 raise ValueError("guide_audio needs a video: set seconds above 0.")
             from .backend.pipeline import encode_guide_audio
 
-            decoders = choices_for("audio_decoder")
-            ear = resolve_asset("audio_decoder", decoders[0] if decoders else "ear_vae")
+            ear = resolve_asset("audio_decoder", "auto")
             encoded_sound = encode_guide_audio(guide_audio, ear, find_magi2_code_dir())
         encoded_ff = None
         if first_frame is not None:
@@ -1470,13 +1469,13 @@ class MAGI2Decode:
             },
             "optional": {
                 "vae": ("VAE", {
-                    "tooltip": "Optional native VAE wire (leave unconnected to auto-detect TurboVAED + EAR_VAE).",
+                    "tooltip": "Optional native VAE wire (leave unconnected to take the MAGI-2 decoders).",
                 }),
-                "video_decoder": (["auto", *choices_for("video_decoder")], {
+                "video_decoder": (choices_for("video_decoder"), {
                     "default": "auto", "advanced": True,
                     "tooltip": "auto takes the small, fast decoder. Wan2.2_VAE.pth is the full one: slower, with cleaner small faces.",
                 }),
-                "audio_decoder": (["auto", *choices_for("audio_decoder")], {
+                "audio_decoder": (choices_for("audio_decoder"), {
                     "default": "auto", "advanced": True,
                 }),
                 "tile_size": ("INT", {
@@ -1500,17 +1499,8 @@ class MAGI2Decode:
         from .backend.pipeline import decode_samples
         from .backend.saved_clip import rescue
 
-        sel_vid = video_decoder
-        if not sel_vid or sel_vid == "auto":
-            avail_v = choices_for("video_decoder")
-            sel_vid = avail_v[0] if avail_v else "turbo_vae"
-        sel_aud = audio_decoder
-        if not sel_aud or sel_aud == "auto":
-            avail_a = choices_for("audio_decoder")
-            sel_aud = avail_a[0] if avail_a else "ear_vae"
-
-        vid_path = resolve_asset("video_decoder", sel_vid)
-        aud_path = resolve_asset("audio_decoder", sel_aud)
+        vid_path = resolve_asset("video_decoder", video_decoder or "auto")
+        aud_path = resolve_asset("audio_decoder", audio_decoder or "auto")
         with rescue(samples):
             return decode_samples(
                 samples, vid_path, aud_path,

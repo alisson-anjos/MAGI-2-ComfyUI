@@ -8,8 +8,6 @@ import json
 from pathlib import Path
 
 MAIN_REPO = "Alissonerdx/MAGI-2-ComfyUI"
-TURBO_VAE_REPO = "sand-ai/MAGI-2-TurboVAED"
-EAR_VAE_REPO = "earlab/EAR_VAE"
 WAN_VAE_REPO = "Wan-AI/Wan2.2-TI2V-5B"
 
 
@@ -21,12 +19,12 @@ def _default_models_root() -> Path:
     return Path.cwd() / "models"
 
 
-FOLDERS = ("diffusion_models", "text_encoders", "vae", "vae_approx", "loras")
+FOLDERS = ("diffusion_models", "text_encoders", "vae", "audio_vae", "vae_approx", "loras")
 
 
 def _is_flat(base: Path) -> bool:
     """An earlier version of this script put everything directly in the --dir folder. Keep that, so nothing downloads twice."""
-    names = ("audio_latent_stats.safetensors", "qwen3.5_27b_w4a8_int.safetensors", "lf_progressive", "turbo_vae",
+    names = ("magi2_video_vae.safetensors", "audio_latent_stats.safetensors", "qwen3.5_27b_w4a8_int.safetensors", "lf_progressive", "turbo_vae",
              "qtip_2bit_sharded", "qtip_15_mix_sharded", "w4a8_sharded",
              "magi2_qtip_2bit.safetensors", "magi2_qtip_15_mix.safetensors", "magi2_w4a8_int.safetensors")
     return any((base / n).exists() for n in names)
@@ -65,11 +63,13 @@ def _build_plan(
         diff_dir = base / "diffusion_models"
         te_dir = base / "text_encoders"
         vae_dir = base / "vae"
+        sound_dir = base / "audio_vae"
     else:
         # Everything directly in one folder, as earlier versions of this script did for --dir
         diff_dir = base
         te_dir = base
         vae_dir = base
+        sound_dir = base
 
     if quant == "qtip":
         quant = "qtip2"
@@ -184,14 +184,6 @@ def _build_plan(
             "local_dir": diff_dir,
         })
 
-    plan.append({
-        "kind": "file",
-        "label": "Audio latent normalization stats (672 B)",
-        "repo_id": MAIN_REPO,
-        "filename": "audio_latent_stats.safetensors",
-        "local_dir": diff_dir,
-    })
-
     if not skip_te:
         plan.append({
             "kind": "file",
@@ -202,20 +194,24 @@ def _build_plan(
         })
 
     if not skip_aux:
+        # The folders of an earlier download do the same: no second copy
+        if not (vae_dir / "turbo_vae" / "model.safetensors").is_file():
+            plan.append({
+                "kind": "file",
+                "label": "Video decoder (409 MB)",
+                "repo_id": MAIN_REPO,
+                "filename": "magi2_video_vae.safetensors",
+                "local_dir": vae_dir,
+            })
+        if not ((vae_dir / "ear_vae" / "pretrained_weight" / "ear_vae_44k.pyt").is_file() and (diff_dir / "audio_latent_stats.safetensors").is_file()):
+            plan.append({
+                "kind": "file",
+                "label": "Audio decoder (564 MB)",
+                "repo_id": MAIN_REPO,
+                "filename": "magi2_audio_vae.safetensors",
+                "local_dir": sound_dir,
+            })
         plan.extend([
-            {
-                "kind": "snapshot",
-                "label": "TurboVAED video decoder",
-                "repo_id": TURBO_VAE_REPO,
-                "local_dir": vae_dir / "turbo_vae",
-            },
-            {
-                "kind": "snapshot",
-                "label": "EAR_VAE 44.1 kHz stereo audio decoder",
-                "repo_id": EAR_VAE_REPO,
-                "allow_patterns": ["pretrained_weight/ear_vae_44k.pyt", "*.json", "config/**"],
-                "local_dir": vae_dir / "ear_vae",
-            },
             {
                 "kind": "file",
                 "label": "Wan2.2_VAE.pth (for Image-to-Video first frame)",
@@ -303,10 +299,10 @@ def main() -> int:
         "--dir",
         type=Path,
         default=None,
-        help="Another models folder, for example on a faster SSD. It gets the same folders as ComfyUI/models: diffusion_models, text_encoders, vae.",
+        help="Another models folder, for example on a faster SSD. It gets the same folders as ComfyUI/models: diffusion_models, text_encoders, vae, audio_vae.",
     )
     ap.add_argument("--skip-text-encoder", action="store_true", help="Skip qwen3.5_27b_w4a8_int.safetensors.")
-    ap.add_argument("--skip-aux", action="store_true", help="Skip TurboVAED, EAR_VAE, and Wan2.2_VAE.pth.")
+    ap.add_argument("--skip-aux", action="store_true", help="Skip the video decoder, the audio decoder and Wan2.2_VAE.pth.")
     ap.add_argument("--preview", action="store_true", help="Only download the small decoder for the moving preview (44 MB).")
     ap.add_argument("--profiles", action="store_true", help="Only download the experts profiles, such as anime (small files, for every model except Ternary).")
     ap.add_argument("--dry-run", action="store_true", help="Show what would be downloaded without touching the network.")
