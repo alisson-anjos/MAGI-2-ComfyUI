@@ -282,3 +282,13 @@ def test_the_download_has_no_subfolders(tmp_path):
     assert all(item["kind"] == "file" and "/" not in item["filename"] for item in plan)
     assert {Path(item["local_dir"]).relative_to(tmp_path).as_posix() for item in plan} == {
         "diffusion_models", "text_encoders", "vae", "audio_vae", "vae_approx"}
+
+
+def test_an_older_yaml_without_the_audio_folder(tmp_path, monkeypatch):
+    """Models on another disk, and an extra_model_paths.yaml that names vae but not audio_vae."""
+    comfy, disk = tmp_path / "ComfyUI", tmp_path / "disk"
+    monkeypatch.setattr(paths, "_folder_roots", lambda cats: [r / c for c in cats for r in ((disk, comfy) if c == "vae" else (comfy,))])
+    want = disk / "audio_vae" / "magi2_audio_vae.safetensors"
+    want.parent.mkdir(parents=True)
+    want.touch()
+    assert paths.resolve_asset("audio_decoder", "ear_vae") == want

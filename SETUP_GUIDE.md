@@ -67,7 +67,16 @@ Every field of the nodes can stay on `auto`: the files are found by themselves.
 
 The model comes as one file or as a folder with the same model in parts of about 3.5 GB. A stopped download of the folder goes on where it was, so it is the default. For one file, add `--format single`.
 
-An earlier download with the folders `turbo_vae` and `ear_vae` keeps working. Nothing to move or download again.
+> **Changed in 0.2.40: one file in each ComfyUI folder.** You already have the files? **Keep them where they are.** Nothing to move or download again, and your saved workflows still open.
+>
+> For a new download, update the nodes first, then:
+>
+> | Before | Now |
+> | --- | --- |
+> | `vae/turbo_vae/` (folder) | `vae/magi2_video_vae.safetensors` |
+> | `vae/ear_vae/` (folder) | `audio_vae/magi2_audio_vae.safetensors` |
+> | `audio_latent_stats.safetensors` | not needed, it is inside the audio file |
+> | `text_encoders/Qwen3.5-27B/` (tokenizer) | not needed, it comes with the nodes |
 
 ## The model on another SSD
 

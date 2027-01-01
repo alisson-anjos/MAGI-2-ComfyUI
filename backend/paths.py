@@ -297,6 +297,8 @@ def discover_models(kind: str) -> dict[str, Path]:
         roots = _folder_roots(("text_encoders", "clip", "magi2"))
     elif kind == "audio_decoder":
         roots = _folder_roots(("audio_vae", "vae", "magi2"))
+        # an extra_model_paths.yaml from before this folder existed has no line for it
+        roots = list(dict.fromkeys([*roots, *(r.parent / "audio_vae" for r in _folder_roots(("vae",)))]))
     elif kind in ("video_decoder", "vae"):
         roots = _folder_roots(("vae", "magi2"))
     elif kind == "experts_profile":

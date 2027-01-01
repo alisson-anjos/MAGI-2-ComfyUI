@@ -33,6 +33,17 @@ Make video **with sound** with Sand.ai's 482B [MAGI-2](https://huggingface.co/sa
 
 Experimental. The same file works with **EntroPack, QTIP and W4A8** (W4A8 not tested in a video yet), not with Ternary. QTIP and W4A8 need version 0.2.20 of the nodes or newer.
 
+> **Changed in 0.2.40: one file in each ComfyUI folder.** You already have the files? **Keep them where they are.** Nothing to move or download again, and your saved workflows still open.
+>
+> For a new download, update the nodes first, then:
+>
+> | Before | Now |
+> | --- | --- |
+> | `vae/turbo_vae/` (folder) | `vae/magi2_video_vae.safetensors` |
+> | `vae/ear_vae/` (folder) | `audio_vae/magi2_audio_vae.safetensors` |
+> | `audio_latent_stats.safetensors` | not needed, it is inside the audio file |
+> | `text_encoders/Qwen3.5-27B/` (tokenizer) | not needed, it comes with the nodes |
+
 ## Start in 3 steps
 
 **1. Install the nodes**
