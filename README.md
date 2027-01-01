@@ -78,8 +78,10 @@ python install_entropack.py
 | **Per-Expert `3.4b`** | `217 GB` | **`0.0114`** | **`0.0038`** | **`0.9993`** | `python download_models.py --quant entropack-pe-3.4b` |
 | *Uniform EntroPack `2.3b`* | *`149 GB`* | *`0.1065`* | *`0.1065`* | *`0.9698`* | `python download_models.py --quant entropack-2.3b` |
 | *Uniform EntroPack `3.4b`* | *`213 GB`* | *`0.0228`* | *`0.0228`* | *`0.9936`* | `python download_models.py --quant entropack-3.4b` |
+| *EntroPack `8b`* | *`486 GB`* | *not measured* | *not measured* | *not measured* | `python download_models.py --quant entropack-8b` |
 | *Ref: `W4A8` (`gs=64`)* | *`256 GB`* | *`0.0222`* | *`0.0225`* | *`0.9942`* | `python download_models.py --quant w4a8` |
 
+- **EntroPack `8b` is new and very large.** Our nodes read its files, but we have not made a video with it yet. Without about 500 GB of RAM, most of it is read from the SSD in every step. For most people Per-Expert `3.4b` is the better choice.
 - **Same footprint, much lower error:** Per-Expert `2.2b` (`147 GB`) cuts video error by **41%** and audio error by **7×** vs Uniform `2.3b` (`149 GB`); Per-Expert `3.4b` (`217 GB`) cuts video error in **half** and audio error by **6×** vs Uniform `3.4b` and `W4A8` (`256 GB`). Existing uniform EntroPack checkpoints keep working unchanged.
 - **Optional `INT8 (Fast)` MoE (`MAGI2LoadModel` → `entropack_compute`):** runs EntroPack experts on INT8 Tensor Cores on RTX 40/50 cards.
 - **`Mamad Attention` (new default):** bundles native precompiled CUDA INT8 attention kernels with exact learned sinks from [ComfyUI-MAGI2-Mamad](https://github.com/mamad8c/ComfyUI-MAGI2-Mamad) (`~2.6–2.9×` faster attention on RTX 30/40/50 & A100, Linux & Windows, zero extra installs; auto-falls back to `Flash H8` on other cards). Details, study & benchmarks: [Quantization Study](docs/QUANTIZATION_STUDY.md#per-expert-entropack-4-layer-exp-9-l02-l10-l20-l36-vs-bf16) · [EntroPack Guide](docs/ENTROPACK.md#per-expert-entropack) · [Attention Options](ATTENTION.md).

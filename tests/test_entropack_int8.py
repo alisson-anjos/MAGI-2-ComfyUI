@@ -67,6 +67,8 @@ def test_perexpert_tiers_in_advisor_and_downloader(tmp_path):
         "entropack-pe-2.2b": "entropack_perexpert_2.2b_sharded",
         "entropack-pe-3b": "entropack_perexpert_3b_sharded",
         "entropack-pe-3.4b": "entropack_perexpert_3.4b_sharded",
+        "entropack-3.4b": "entropack_3.4b_sharded",
+        "entropack-8b": "entropack_8b_sharded",
     }
     catalog_folders = {v["folder"] for v in advisor._QUANT_INFO.values()}
     for label in (
@@ -74,6 +76,7 @@ def test_perexpert_tiers_in_advisor_and_downloader(tmp_path):
         "EntroPack Per-Expert 2.2b (~147 GB)",
         "EntroPack Per-Expert 3b (~193 GB)",
         "EntroPack Per-Expert 3.4b (~217 GB)",
+        "EntroPack 8b (~486 GB, exp)",
     ):
         assert label in advisor.MODEL_CHOICES
         assert label in advisor._QUANT_INFO

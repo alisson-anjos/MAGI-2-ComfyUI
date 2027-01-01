@@ -34,9 +34,16 @@ MODEL_CHOICES = [
     "EntroPack 2.3b (~148 GB, exp)",
     "EntroPack 2b (~131 GB, exp)",
     "EntroPack 1.7b (~113 GB, exp)",
+    "EntroPack 8b (~486 GB, exp)",
 ]
 
 _QUANT_INFO = {
+    "EntroPack 8b (~486 GB, exp)": {
+        "key": "entropack_8b",
+        "folder": "entropack_8b_sharded",
+        "size_gb": 486.2,
+        "download_cmd": "python download_models.py --quant entropack-8b",
+    },
     "QTIP 2-bit (~128 GB)": {
         "key": "qtip2",
         "folder": "qtip_2bit_sharded",
@@ -304,6 +311,7 @@ def _pick_quant(hw: dict[str, Any], goal: str, model_choice: str) -> str:
         "EntroPack 2.3b (~148 GB, exp)",
         "EntroPack 2b (~131 GB, exp)",
         "EntroPack 1.7b (~113 GB, exp)",
+        "EntroPack 8b (~486 GB, exp)",
     ]
     # Never Ternary: QTIP-1.5-Mix is smaller and keeps more detail. It can still be chosen by hand.
     for name in order:
