@@ -31,7 +31,8 @@ An experts profile is a small file that pushes MAGI-2 toward a style, such as an
 
    | File | Style |
    | --- | --- |
-   | `anime.safetensors` | 2D anime with clean lines |
+   | `anime_v2.safetensors` | 2D anime, flatter colors and firmer lines than `anime`. **Set `last_step` to 4** (of 8): with all steps, one of our scenes got small colored dots. Made from 8 scenes, tested on 4 short scenes with Per-Expert 1.8b and the DMD2 LoRA, not yet on other models |
+   | `anime.safetensors` | 2D anime with clean lines, the first version |
    | `realism.safetensors` | Live-action film. It is the same measurement as `anime`, the other way around: the same as `anime` at strength −1 |
 
    > **Update to 0.2.27 or newer.** Making a profile stopped with an error from 0.2.22 to 0.2.26. Older versions could smear feathers, rock and clouds with `realism` (before 0.2.21) or made styles too weak (0.2.21 to 0.2.24). Now the experts may share the work in another way while every point of the picture keeps its total. In our four short scenes `anime` at `strength` 1 is strong again. **`realism` is still weak in one case:** in a 15 second scene whose prompt already asked for a realistic look, the stains were gone but feathers became softer than without a profile. Use `realism` for prompts that come out too much like a drawing, not for scenes that are already realistic. For cleaner texture set `last_step` to 4 of 8 steps.
