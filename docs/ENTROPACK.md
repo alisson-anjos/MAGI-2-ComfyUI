@@ -228,7 +228,7 @@ The direct reader also cut the first step from 172 s to 63 s when the whole mode
 
 ## Per-Expert EntroPack
 
-The `entropack_perexpert_*` models (`chunk=32`, `non_moe=8.0b`, `gu_rdo=2`) give more bits to the experts that carry the most routed mass and fewer to the rest. They need version **0.2.18** of these nodes or newer.
+The `entropack_perexpert_*` models (`chunk=32`, `non_moe=8.0b`, `gu_rdo=2`) give more bits to the experts that carry the most routed mass and fewer to the rest. They need version **0.2.18** of these nodes or newer. To make a version with another number of bits, see [Make your own EntroPack version](MAKE_ENTROPACK.md).
 
 ### 4-Layer Accuracy vs Original BF16 (`L02, L10, L20, L36`, `sand-ai/MAGI-2`)
 

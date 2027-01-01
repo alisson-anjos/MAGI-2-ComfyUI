@@ -169,6 +169,7 @@ Still stuck? [Open an issue](https://github.com/alisson-anjos/MAGI-2-ComfyUI/iss
 - [Your PC](docs/YOUR_PC.md): what to download for your card and RAM, and times
 - [Setup guide](SETUP_GUIDE.md): other model versions, low-end PCs, folders, memory
 - [How to write prompts](docs/PROMPTS.md)
+- [Make your own EntroPack version](docs/MAKE_ENTROPACK.md): choose the bits, and measure the quality
 - [Every node](docs/NODES.md) and [attention options](ATTENTION.md)
 - [Samples](SAMPLES.md) and [benchmarks](docs/BENCHMARKS.md)
 - Experiments: [attention](docs/ATTENTION_STUDY.md), [quantization](docs/QUANTIZATION_STUDY.md), and [EntroPack](docs/ENTROPACK.md) *(optional runtime: `python install_entropack.py`, never modifies `torch`)*

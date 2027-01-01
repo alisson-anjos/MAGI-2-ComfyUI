@@ -1703,6 +1703,8 @@ class EntroPackMagi2Wrapper:
         if making:
             more["group"] = picture_groups(ctx.sizes, getattr(ctx, "rows", None), self.profile.groups, self.device)
         self.profile.begin_layer(li, self.device, num_experts, d_expert)
+        if hasattr(self.profile, "watch"):  # tools/entropack/importance.py
+            self.profile.watch(self.reader, ctx.sizes)
         try:
             out = self.reader.run_layer_experts(
                 li=li, x_heads=x_heads, num_experts=num_experts, d_expert=d_expert,
