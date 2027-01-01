@@ -777,7 +777,8 @@ class _SingleSafetensors:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", UserWarning)
                     src = torch.frombuffer(self._mm, dtype=dtype, count=count, offset=offset).reshape(shape)
-                out.copy_(src)
+                with torch.inference_mode():  # ``out`` may come from another thread, and that mode belongs to one thread
+                    out.copy_(src)
                 return out
             out_u8 = out.view(-1).view(torch.uint8)[:nbytes]
             self._read_into_cpu(offset, nbytes, out_u8)
