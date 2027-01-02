@@ -28,7 +28,7 @@ import torch
 from PIL import Image, ImageDraw
 
 from . import card_memory, long_video
-from .lora import for_size
+from .lora import for_size, is_active_spec, spec_strengths
 from .lora import schedule as lora_schedule
 from .paths import find_audio_stats, find_tokenizer_dir
 from .pread_safetensors import DirectRead
@@ -861,6 +861,9 @@ def _make_checkpoint_path(
                 lpath = Path(str(item.get("path", ""))).name
                 lstr = item.get("strength", item.get("scale", 1.0))
                 h.update(f"|lora={lpath}:{float(lstr):g}".encode())
+                v_str, s_str = spec_strengths({**item, "strength": lstr})
+                if s_str != v_str:
+                    h.update(f"|lsnd={s_str:g}".encode())
             else:
                 h.update(f"|lora={item!r}".encode())
     if profile:  # steps made with another style must not be continued
@@ -1560,10 +1563,15 @@ def sample_latents(
             _attn_str = f"Spark {float(spark_keep_percent):g}% ({spark_warmup})"
         elif _attn_str == "Similar":
             _attn_str = f"Similar {float(spark_keep_percent):g}%"
+        def _fmt_lora_item(item: dict) -> str:
+            v_str, s_str = spec_strengths(item)
+            label = f"{v_str:g}, sound {s_str:g}" if s_str != v_str else f"{v_str:g}"
+            return f"{Path(item['path']).stem} ({label})"
+
         _lora_str = ", ".join(
-            f"{Path(item['path']).stem} ({float(item.get('strength', 1.0)):g})"
+            _fmt_lora_item(item)
             for item in (loras or [])
-            if isinstance(item, dict) and item.get("path") and float(item.get("strength", 1.0)) != 0.0
+            if isinstance(item, dict) and item.get("path") and is_active_spec(item)
         )
         _grow_str = f"{len(small_steps) + 1} sizes" if small_steps else ""
         _tel_obj.attention = _attn_str

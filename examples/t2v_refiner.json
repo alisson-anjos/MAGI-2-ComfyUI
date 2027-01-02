@@ -5,7 +5,7 @@
     {
       "id": 9,
       "type": "MAGI2HardwareAdvisor",
-      "title": "MAGI-2 · Hardware Advisor",
+      "title": "MAGI-2 \u00b7 Hardware Advisor",
       "pos": [
         40,
         60
@@ -89,7 +89,7 @@
           ]
         }
       ],
-      "title": "MAGI-2 · Load Model",
+      "title": "MAGI-2 \u00b7 Load Model",
       "properties": {
         "Node name for S&R": "MAGI2LoadModel"
       },
@@ -141,7 +141,7 @@
           ]
         }
       ],
-      "title": "MAGI-2 · Load LoRA",
+      "title": "MAGI-2 \u00b7 Load LoRA",
       "properties": {
         "Node name for S&R": "MAGI2W4A8LoadLoRA"
       },
@@ -151,7 +151,8 @@
         "",
         "auto",
         1,
-        0
+        0,
+        "same"
       ]
     },
     {
@@ -193,7 +194,7 @@
           ]
         }
       ],
-      "title": "MAGI-2 · Text Encode",
+      "title": "MAGI-2 \u00b7 Text Encode",
       "properties": {
         "Node name for S&R": "MAGI2W4A8TextEncode"
       },
@@ -246,7 +247,7 @@
           ]
         }
       ],
-      "title": "MAGI-2 · Empty Latent",
+      "title": "MAGI-2 \u00b7 Empty Latent",
       "properties": {
         "Node name for S&R": "MAGI2EmptyLatent"
       },
@@ -324,7 +325,7 @@
           "links": []
         }
       ],
-      "title": "MAGI-2 · Sampler",
+      "title": "MAGI-2 \u00b7 Sampler",
       "properties": {
         "Node name for S&R": "MAGI2Sampler"
       },
@@ -457,7 +458,7 @@
           ]
         }
       ],
-      "title": "MAGI-2 · Decode",
+      "title": "MAGI-2 \u00b7 Decode",
       "properties": {
         "Node name for S&R": "MAGI2Decode"
       },
@@ -554,7 +555,7 @@
     {
       "id": 11,
       "type": "MarkdownNote",
-      "title": "MAGI-2 · Refiner downloads",
+      "title": "MAGI-2 \u00b7 Refiner downloads",
       "pos": [
         1820,
         400
