@@ -18,7 +18,7 @@ from .attention import _tell_once, last_layer, without_flash
 from .card_memory import tidy
 from .head_stream import HeadStream
 from .kitchen import function as kitchen
-from .pread_safetensors import _DTYPE_MAP, AlignedPinnedBuffer, DirectRead, PreadSafetensors, alloc_exact_pinned
+from .pread_safetensors import _DTYPE_MAP, AlignedPinnedBuffer, DirectRead, PreadSafetensors, PrimaryReadDone, alloc_exact_pinned
 
 try:
     import triton
@@ -1276,11 +1276,14 @@ class StreamingMagi2Wrapper:
         progressive_experts_dir: str | Path | None = None,
         progressive_bpw: str = "Off",
         direct_read: DirectRead | None = None,
+        on_primary_read: PrimaryReadDone | None = None,
     ) -> None:
         self.model = model
         self.direct_io = bool(direct_io)
         # Keep the original call shape for launchers wrapping the reader.
         options = {"direct_read": direct_read} if direct_read is not None else {}
+        if on_primary_read is not None:
+            options["on_primary_read"] = on_primary_read
         self.reader = PreadSafetensors(safetensors_path, direct_io=self.direct_io, **options)
         self._model_name = str(safetensors_path)
         kept_ram.drop(all_but=self._model_name)

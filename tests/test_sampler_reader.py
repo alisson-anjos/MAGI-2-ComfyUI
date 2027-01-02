@@ -10,7 +10,8 @@ from backend.native import transformer
 
 
 @pytest.mark.parametrize("routed", [False, True])
-def test_streaming_reader_per_call(tmp_path, monkeypatch, routed):
+@pytest.mark.parametrize("timed", [False, True])
+def test_streaming_reader_per_call(tmp_path, monkeypatch, routed, timed):
     from backend import pread_safetensors as reader
 
     class SeenReader(Exception):
@@ -19,11 +20,13 @@ def test_streaming_reader_per_call(tmp_path, monkeypatch, routed):
     path = tmp_path / "unet.safetensors"
     path.touch()
     callback = Mock() if routed else None
+    observer = Mock() if timed else None
 
-    def inspect_shard(self, filename, direct_io=True, *, direct_read=None):
+    def inspect_shard(self, filename, direct_io=True, *, direct_read=None, on_primary_read=None):
         assert filename == path
         assert direct_io
         assert direct_read is callback
+        assert on_primary_read is observer
         raise SeenReader
 
     monkeypatch.setattr(reader._SingleSafetensors, "__init__", inspect_shard)
@@ -34,5 +37,7 @@ def test_streaming_reader_per_call(tmp_path, monkeypatch, routed):
     monkeypatch.setattr(transformer, "Magi2Transformer", lambda cfg: model)
     bundle = {"model_path": path, "code_dir": tmp_path, "swap": pipeline.SwapConfig(vram_preset="Manual")}
     opts = {"direct_read": callback} if routed else {}
+    if timed:
+        opts["on_primary_read"] = observer
     with pytest.raises(SeenReader):
         pipeline.sample_latents(bundle, {"text": torch.zeros(1)}, 896, 512, 5.0, 12.5, 16, 8, 42, **opts)

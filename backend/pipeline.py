@@ -31,7 +31,7 @@ from . import card_memory, long_video
 from .lora import for_size, is_active_spec, spec_strengths
 from .lora import schedule as lora_schedule
 from .paths import find_audio_stats, find_tokenizer_dir
-from .pread_safetensors import DirectRead
+from .pread_safetensors import DirectRead, PrimaryReadDone
 from .prompt_format import maybe_render_enhancer_json, normalize_r2v_tags
 from .qwen_w4a8 import W4A8JointTextEncoder
 from .w4a8_ops import (
@@ -1139,11 +1139,13 @@ def sample_latents(
     vae_path: str | Path | None = None,
     *,
     direct_read: DirectRead | None = None,
+    on_primary_read: PrimaryReadDone | None = None,
 ) -> dict:
     """Run joint video + stereo audio denoising with layer-streamed W4A8 MAGI-2.
 
     ``direct_read``: optional PreadSafetensors callback for direct reads of the main
     streaming model only. EntroPack, buffered reads and auxiliary models bypass it.
+    ``on_primary_read``: optional native direct-read timings for the same reader.
     ``guide_audio``: result of ``encode_guide_audio``; its latents stay clean, so the video follows that sound.
     ``film_cb(step, video_x0)``: called after every step with the clip as it looks so far, [C, T, H, W].
     ``plan_cb(dict)``: called once before the first step with the memory settings of this run.
@@ -1398,6 +1400,7 @@ def sample_latents(
             layer_progress_cb=_on_layer,
             direct_io=swap.direct_io,
             direct_read=direct_read,
+            on_primary_read=on_primary_read,
             cache_mode=cache_mode,
             total_steps=eff_steps,
             batch_size=1 if joined else batch_n,
