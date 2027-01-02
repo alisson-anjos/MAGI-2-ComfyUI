@@ -1559,7 +1559,7 @@ class EntroPackMagi2Wrapper:
             elif logical.startswith(("pre_adapter.", "post_adapter.")):
                 self._adapters.append(logical)
 
-        self._lora_map: dict[str, list[tuple[Tensor, Tensor, float, int, int]]] = {}
+        self._lora_map: dict[str, list[tuple[Tensor, Tensor, float, float, int, int]]] = {}
         if loras:
             from .lora import load_lora_entries
 
@@ -1638,7 +1638,10 @@ class EntroPackMagi2Wrapper:
                     if fk not in self._orig_linear_forwards:
                         self._orig_linear_forwards[fk] = mod.forward
                     base_fn = self._orig_linear_forwards[fk]
-                    adps = [(a.to(self.device), b.to(self.device), sc) for a, b, sc in active(self._lora_map[prefix], self._step_idx)]
+                    adps = [
+                        (a.to(self.device), b.to(self.device), v_sc, s_sc)
+                        for a, b, v_sc, s_sc in active(self._lora_map[prefix], self._step_idx)
+                    ]
                     if not adps:  # no LoRA in this step
                         continue
 

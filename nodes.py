@@ -913,20 +913,29 @@ class MAGI2W4A8LoadLoRA:
                     "default": 0, "min": 0, "max": 64, "advanced": True,
                     "tooltip": "The last step with the LoRA. 0 = up to the end.",
                 }),
+                "sound_strength": ("STRING", {
+                    "default": "same",
+                    "advanced": True,
+                    "tooltip": "Separate strength for audio tokens (video and text follow strength). "
+                               "Write same (default) or a number such as 1. For sound-only LoRAs like "
+                               "magi2_sound_lora_v1_experimental, set strength to 0 and sound_strength to 1.",
+                }),
             },
         }
 
     def load_lora(self, model: dict, lora: str, strength: float = 1.0, lora_path_override: str = "", skip_layers: str = "auto",
-                  first_step: int = 1, last_step: int = 0):
-        from .backend.lora import parse_layers
+                  first_step: int = 1, last_step: int = 0, sound_strength: str = "same"):
+        from .backend.lora import parse_layers, parse_sound_strength
 
         if str(skip_layers).strip().lower() not in ("", "auto", "none"):
             parse_layers(skip_layers)  # a typing mistake stops here, not after the text encoder
+        parse_sound_strength(sound_strength)
         lora_path = resolve_asset("lora", lora, lora_path_override)
         out = dict(model)
         out["loras"] = [*model.get("loras", []), {
             "path": lora_path, "strength": float(strength), "skip_layers": str(skip_layers),
             "first_step": int(first_step), "last_step": int(last_step),
+            "sound_strength": str(sound_strength),
         }]
         return (out,)
 
