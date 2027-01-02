@@ -16,8 +16,8 @@ New workflows use *Load Model*, *Text Encode*, *Empty Latent*, *Sampler* and *De
 | **`MAGI-2 · Encode References (R2V)`** | `MAGI-2` | Encode chained R2V references via `Wan2.2_VAE.pth` (images/videos) and `magi2_audio_vae.safetensors` (audio, 44.1 kHz) for `Sampler` |
 | **`MAGI-2 · Encode First Frame`** | `MAGI-2` | Image-to-Video opening frame encoder using `Wan2.2_VAE.pth` |
 | **`MAGI-2 · Sampler`** | `MAGI-2` | Joint video + stereo audio sampling with Triton grouped MoE, multi-prompt & `batch_size` (1..16 total clips), `cache_mode` (`Off` / `Fast` / `Turbo`), `attention_backend` (`Mamad Attention` default / `Default` / `Flash H8` / `SageAttention` / `Sol Sparse` / `Spark` / `Similar`), 17 samplers / 9 schedulers + optional native **`SAMPLER`** & **`SIGMAS`** wires |
-| **`MAGI-2 · Decode Video & Audio`** | `MAGI-2` | Tiled OOM-safe `TurboVAED` + `EAR_VAE` (`clip_index` for batches) outputting `(IMAGE, AUDIO, FLOAT fps)` straight into `CreateVideo` → `SaveVideo` |
-| **`MAGI-2 · Decode Batch (All Clips)`** | `MAGI-2` | Decodes **every clip** from a multi-prompt or `batch_size > 1` run (loads `TurboVAED` & `EAR_VAE` once) and outputs ComfyUI lists straight into ONE `CreateVideo` → `SaveVideo` |
+| **`MAGI-2 · Decode Video & Audio`** | `MAGI-2` | Tiled OOM-safe `magi2_video_vae` + `magi2_audio_vae` (`clip_index` for batches) outputting `(IMAGE, AUDIO, FLOAT fps)` straight into `CreateVideo` → `SaveVideo` |
+| **`MAGI-2 · Decode Batch (All Clips)`** | `MAGI-2` | Decodes **every clip** from a multi-prompt or `batch_size > 1` run (loads both decoders once) and outputs ComfyUI lists straight into ONE `CreateVideo` → `SaveVideo` |
 
 ## Helpers in the new workflows
 
@@ -58,14 +58,14 @@ All of these are off until you turn them on. They are new, so compare them with 
 
 ### Refiner
 
-Open [`t2v_refiner.json`](../examples/t2v_refiner.json). It needs two downloads:
+Open [`t2v_refiner.json`](../examples/t2v_refiner.json). It needs two downloads. `python download_models.py --refiner` gets both, or do it by hand:
 
 | File | Folder |
 | --- | --- |
-| [`magi2_refiner_int8_convrot.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/magi2_refiner/magi2_refiner_int8_convrot.safetensors?download=true) (7.0 GB) **or** [`magi2_refiner_bf16.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/magi2_refiner/magi2_refiner_bf16.safetensors?download=true) (13.5 GB) | `models/diffusion_models/magi2_refiner/` |
+| [`magi2_refiner_int8_convrot.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/magi2_refiner_int8_convrot.safetensors?download=true) (7.0 GB) **or** [`magi2_refiner_bf16.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/magi2_refiner_bf16.safetensors?download=true) (13.5 GB) | `models/diffusion_models/` |
 | [`magi2_refiner_distill_1step_lora.safetensors`](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/resolve/main/loras/magi2_refiner_distill_1step_lora.safetensors?download=true) (1.18 GB), made by [gc558](https://huggingface.co/gc558/MAGI-2-preview-F1-Distill-RL-LoRAs) | `models/loras/` |
 
-Take INT8 unless you want the original precision. On the same clip and seed the two pictures are almost identical (52 dB PSNR over 17 frames). INT8 needs about half the RAM, and the same VRAM. On an RTX 5090 the step took 21.8 s with INT8 and 18.7 s with BF16, for 5 s at 1360x752. The three original shards also still work. If you already have the LoRA as `adapters.pt`, keep it: it has the same values, and the node lists it too.
+Take INT8 unless you want the original precision. On the same clip and seed the two pictures are almost identical (52 dB PSNR over 17 frames). INT8 needs about half the RAM, and the same VRAM. On an RTX 5090 the step took 21.8 s with INT8 and 18.7 s with BF16, for 5 s at 1360x752. An earlier download in `models/diffusion_models/magi2_refiner/` and the three original shards also still work. If you already have the LoRA as `adapters.pt`, keep it: it has the same values, and the node lists it too.
 
 A 5 s clip of 896x512 becomes 1920x1088. On an RTX 5090 that took 33 s with BF16, plus 32 s to load the weights, with 10.6 GiB of VRAM. With INT8 it took 39 s, plus 12 s to load, with 10.1 GiB.
 

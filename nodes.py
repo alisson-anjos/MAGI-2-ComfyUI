@@ -1521,6 +1521,19 @@ class MAGI2Refiner:
     )
 
     @classmethod
+    def VALIDATE_INPUTS(cls, refiner=None, one_step_lora=None):
+        """Accept a workflow that names the files with another folder, as long as they are there."""
+        from .backend import refiner as stage
+
+        for name in (refiner, one_step_lora):
+            if name and name != stage.NO_LORA:
+                try:
+                    stage.where(name)
+                except FileNotFoundError as exc:
+                    return str(exc)
+        return True
+
+    @classmethod
     def INPUT_TYPES(cls):
         from .backend import refiner
 

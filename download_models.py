@@ -50,6 +50,27 @@ def _profiles() -> dict:
     }
 
 
+def _refiner(base: Path, standard_layout: bool) -> list[dict]:
+    folder = base / "diffusion_models" if standard_layout else base
+    plan = []
+    if not (folder / "magi2_refiner" / "magi2_refiner_int8_convrot.safetensors").is_file():  # an earlier download
+        plan.append({
+            "kind": "file",
+            "label": "Refiner, INT8 (7.0 GB)",
+            "repo_id": MAIN_REPO,
+            "filename": "magi2_refiner_int8_convrot.safetensors",
+            "local_dir": folder,
+        })
+    plan.append({
+        "kind": "file",
+        "label": "One-step LoRA of the Refiner (1.18 GB)",
+        "repo_id": MAIN_REPO,
+        "filename": "loras/magi2_refiner_distill_1step_lora.safetensors",
+        "local_dir": base,  # it arrives in the folder loras
+    })
+    return plan
+
+
 def _build_plan(
     base: Path,
     standard_layout: bool,
@@ -305,6 +326,7 @@ def main() -> int:
     ap.add_argument("--skip-aux", action="store_true", help="Skip the video decoder, the audio decoder and Wan2.2_VAE.pth.")
     ap.add_argument("--preview", action="store_true", help="Only download the small decoder for the moving preview (44 MB).")
     ap.add_argument("--profiles", action="store_true", help="Only download the experts profiles, such as anime (small files, for every model except Ternary).")
+    ap.add_argument("--refiner", action="store_true", help="Only download the Refiner and its one-step LoRA (8 GB).")
     ap.add_argument("--dry-run", action="store_true", help="Show what would be downloaded without touching the network.")
     args = ap.parse_args()
     if args.quant == "qtip":
@@ -318,6 +340,8 @@ def main() -> int:
         plan = [_preview_decoder(base, standard_layout)]
     elif args.profiles:
         plan = [_profiles()]
+    elif args.refiner:
+        plan = _refiner(base, standard_layout)
 
     layout_label = "standard ComfyUI folders" if standard_layout else "all in one folder, as in your earlier download"
     print(f"MAGI-2 ({args.quant}/{args.format}) download plan ({layout_label}) -> {base}")
@@ -361,6 +385,9 @@ def main() -> int:
         return 0
     if other_drive:
         _tell_comfyui(base, flat=not standard_layout)
+    if args.refiner:
+        print("Restart ComfyUI and open examples/t2v_refiner.json.")
+        return 0
     if args.preview:
         print("The next video shows a sharp moving preview in the sampler.")
         return 0
