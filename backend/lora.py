@@ -8,7 +8,7 @@ Checkpoint format (``.safetensors``):
   ``.lora_A.default.weight``/``.lora_B.default.weight``, ``.lora_down.weight``/``.lora_up.weight``):
   ``[rank, in_features]`` (shared / ``num_modality=1``) or ``[num_modality, rank, in_features]``
   and ``[out_features, rank]``, ``[num_modality * out_features, rank]``, or
-  ``[num_modality, out_features, rank]``.
+  ``[num_modality, out_features, rank]``. A leading ``1`` on both means shared, as in MAGI-2 Turbo StepDistill and miles-diffusion.
 - Optional wrapper prefixes (``diffusion_model.``, ``base_model.model.``, ``transformer.``,
   ``model.``) are stripped automatically.
 - Optional ``<module_prefix>.alpha`` scalar tensor, or file metadata ``"lora_alpha"`` (defaults to ``rank``).
@@ -177,6 +177,13 @@ def schedule(lora_specs: Sequence[dict] | None, steps: int) -> Tensor:
     return torch.cat([torch.linspace(1.0, turn, alone + 1), torch.linspace(turn, 0.0, steps - alone + 1)[1:]]).float()
 
 
+def _shared_weights(a: Tensor, b: Tensor) -> tuple[Tensor, Tensor]:
+    """Remove only a paired singleton modality axis, preserving rank-one weights."""
+    if a.ndim == 3 and b.ndim == 3 and a.shape[0] == b.shape[0] == 1:
+        return a[0], b[0]
+    return a, b
+
+
 def load_lora_entries(lora_specs: Sequence[dict]) -> dict[str, list[tuple[Tensor, Tensor, float, float, int, int]]]:
     """Load one or more ``{"path": Path|str, "strength": float, "sound_strength": str|float}`` LoRAs onto CPU BF16.
     ``first_step`` and ``last_step``, counted from 1, limit a LoRA to some steps; a ``last_step`` of 0 is the end."""
@@ -241,6 +248,7 @@ def load_lora_entries(lora_specs: Sequence[dict]) -> dict[str, list[tuple[Tensor
                 continue
             a = tensors[a_key].to(dtype=torch.bfloat16).contiguous()
             b = tensors[b_key].to(dtype=torch.bfloat16).contiguous()
+            a, b = _shared_weights(a, b)
             if a.ndim == 2:
                 rank = int(a.shape[0])
             elif a.ndim == 3:
@@ -282,10 +290,10 @@ def load_lora_entries(lora_specs: Sequence[dict]) -> dict[str, list[tuple[Tensor
 def _unpack_adapter(adapter: tuple) -> tuple[Tensor, Tensor, float, float]:
     if len(adapter) == 4:
         a, b, v_scale, s_scale = adapter
-        return a, b, float(v_scale), float(s_scale)
+        return (*_shared_weights(a, b), float(v_scale), float(s_scale))
     a, b, scale = adapter
     sc = float(scale)
-    return a, b, sc, sc
+    return (*_shared_weights(a, b), sc, sc)
 
 
 def apply_lora_delta(

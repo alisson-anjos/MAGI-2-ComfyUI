@@ -165,6 +165,41 @@ class LoraInteropTests(unittest.TestCase):
                 load_lora_entries([{"path": Path(d) / "mamad.safetensors", "strength": 1.0, "sound_strength": "same"}])
             self.assertIn("recommends strength=0, sound_strength=1", buf.getvalue())
 
+    def test_a_leading_one_means_shared_by_every_modality(self):
+        torch.manual_seed(0)
+        a, b, own_a, own_b = torch.randn(1, 2, 8), torch.randn(1, 6, 2), torch.randn(3, 2, 8), torch.randn(3, 6, 2)
+        pre = "block.layers.5.mlp."
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "miles.safetensors"
+            save_file({f"{pre}split_linear.lora_A.weight": a, f"{pre}split_linear.lora_B.weight": b,
+                       f"{pre}modality_down_proj.lora_A.weight": own_a, f"{pre}modality_down_proj.lora_B.weight": own_b},
+                      str(path), metadata={"lora_rank": "2", "lora_alpha": "1"})
+            with redirect_stdout(io.StringIO()):
+                found = load_lora_entries([{"path": str(path), "strength": 1.0}])
+        shared, own = found[f"{pre}split_linear"][0], found[f"{pre}modality_down_proj"][0]
+        self.assertEqual((tuple(shared[0].shape), tuple(shared[1].shape), shared[2]), ((2, 8), (6, 2), 0.5))
+        self.assertEqual((tuple(own[0].shape), tuple(own[1].shape)), ((3, 2, 8), (3, 6, 2)))
+        x = torch.randn(4, 8)
+        out = apply_lora_delta(torch.zeros(4, 6), x, None, 1, active([shared], 1))
+        self.assertTrue(torch.allclose(out, 0.5 * x @ shared[0].float().T @ shared[1].float().T, atol=0.05))
+
+    def test_turbo_step_distill_qkv(self):
+        prefix = "block.layers.10.attention.linear_qkv"
+        a = torch.ones(1, 16, 6144, dtype=torch.bfloat16)
+        b = torch.ones(1, 10240, 16, dtype=torch.bfloat16)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "magi2_turbo_step_distill_r16.safetensors"
+            save_file({prefix + ".lora_A": a, prefix + ".lora_B": b}, str(path),
+                      metadata={"magi2_lora_format": "skeleton_canonical_v1", "alpha": "16.0", "rank": "16"})
+            entries = load_lora_entries([{"path": str(path), "strength": 0.5}])
+        x = torch.zeros(3, 6144)
+        x[:, 0] = 1
+        base = torch.zeros(3, 10240)
+        got = apply_lora_delta(base, x, None, 1, active(entries[prefix], 1))
+        self.assertTrue(torch.equal(got, torch.full_like(base, 8)))
+        split = apply_lora_delta(base, x, [1, 1, 1], 1, [(a, b, 0.5, 0.0)])
+        self.assertTrue(torch.equal(split, torch.tensor([8., 0., 8.])[:, None].expand_as(base)))
+
     def test_schedule_respects_sound_only_lora(self):
         late = schedule([{"strength": 0.0, "sound_strength": "1", "first_step": 5}], 8)
         self.assertEqual(late.tolist(), [1, 0.9375, 0.875, 0.8125, 0.75, 0.5625, 0.375, 0.1875, 0])
