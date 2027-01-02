@@ -57,3 +57,5 @@ Both pruned models produced 65 frames and 229,320 stereo audio samples at 44.1 k
 ## Artifacts
 
 Per-tier Stage 1 reports, packing reports, matched-generation metrics, WAVs, and baseline/pruned MP4s were produced for this experiment. Storage locations are intentionally omitted from this public document.
+
+The scripts and experimental backend support patch are documented in [`tools/entropack/purge_experiment`](../tools/entropack/purge_experiment/README.md).
