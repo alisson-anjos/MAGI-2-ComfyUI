@@ -1032,9 +1032,9 @@ class MAGI2LoadModel:
                     "tooltip": "Only for the QTIP versions, when you make several videos in a row. The experts in RAM stay there, locked, after a video: "
                                "the next one starts sooner. That RAM is not free for other programs until you make a video with this off or restart ComfyUI.",
                 }),
-                "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)", "INT8 (Compact E8)"], {
+                "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)", "INT8 (Compact E8)", "FP8 (SM120 E8)"], {
                     "default": "BF16 (Exact)", "advanced": True,
-                    "tooltip": "Only for EntroPack. How the experts are computed. BF16 (Exact) = 16 bit. INT8 (Fast) = experimental, RTX 40 and 50: this part took 15 % less time at 40,000 tokens and 33 % less at 115,000 on an RTX 5090, with a difference of about 1.3 %. INT8 (Compact E8) is experimental. It preserves the INT8 rounding while using smaller temporary weights on eligible cached slabs. Cold or unsupported slabs use INT8 (Fast). Cards without INT8 support use BF16.",
+                    "tooltip": "Only for EntroPack. How the experts are computed. BF16 (Exact) = 16 bit. INT8 (Fast) = experimental, RTX 40 and 50: this part took 15 % less time at 40,000 tokens and 33 % less at 115,000 on an RTX 5090, with a difference of about 1.3 %. INT8 (Compact E8) is experimental. It preserves the INT8 rounding while using smaller temporary weights on eligible cached slabs. Cold or unsupported slabs use INT8 (Fast). FP8 (SM120 E8) = experimental, RTX 50 / Blackwell (sm_120+): decodes raw E8 lattice points directly to FP8 E4M3 with fused SwiGLU7 and atomic scatter (no CuPy, no Hadamard rotation; ~1.8x faster than INT8 (Fast) on Blackwell). Cards without support fall back to BF16.",
                 }),
             },
         }

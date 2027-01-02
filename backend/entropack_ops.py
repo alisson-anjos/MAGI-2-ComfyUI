@@ -441,6 +441,8 @@ class EntroPackSlabReader:
         self._compact_verified: set[int] = set()
         self.compact_hits = self.compact_fallbacks = 0
         self._use_int8 = False
+        self._use_fp8_e8 = False
+        self._fp8_e8_runner = None
         self._h16: Tensor | None = None
         if self.device.type == "cuda":
             try:
@@ -460,10 +462,24 @@ class EntroPackSlabReader:
                             "falling back to BF16 (Exact).",
                             flush=True,
                         )
+                elif self.entropack_compute == "FP8 (SM120 E8)":
+                    from . import fp8_e8_experts
+
+                    if fp8_e8_experts.usable(self.device):
+                        self._use_fp8_e8 = True
+                        self._fp8_e8_runner = fp8_e8_experts.FP8E8ExpertRunner(
+                            self.device, overlap_decode=self.enable_ping_pong
+                        )
+                    else:
+                        print(
+                            "[MAGI2-EntroPack] FP8 (SM120 E8) requires NVIDIA Blackwell (sm_120+) with Triton; "
+                            "falling back to BF16 (Exact).",
+                            flush=True,
+                        )
             except Exception as exc:
-                if self.entropack_compute in ("INT8 (Fast)", "INT8 (Compact E8)"):
+                if self.entropack_compute in ("INT8 (Fast)", "INT8 (Compact E8)", "FP8 (SM120 E8)"):
                     print(
-                        f"[MAGI2-EntroPack] INT8 (Fast) unavailable ({exc}); falling back to BF16 (Exact).",
+                        f"[MAGI2-EntroPack] {self.entropack_compute} unavailable ({exc}); falling back to BF16 (Exact).",
                         flush=True,
                     )
 
@@ -493,6 +509,9 @@ class EntroPackSlabReader:
 
     def clear_vram_cache(self) -> None:
         self._decode_cache.clear()
+        runner = getattr(self, "_fp8_e8_runner", None)
+        if runner is not None:
+            runner.clear_cache()
         self._decode_bytes = 0
         self._vram_cache.clear()
         self._vram_used = 0
@@ -1138,6 +1157,36 @@ class EntroPackSlabReader:
         S = x_heads[0].shape[0]
         lH = probs.shape[0]
         D = x_heads[0].shape[1]
+        fp8_runner = getattr(self, "_fp8_e8_runner", None)
+        if (
+            bool(getattr(self, "_use_fp8_e8", False))
+            and fp8_runner is not None
+            and not profile_exact
+            and profile is None
+            and D % 128 == 0
+            and d_expert % 128 == 0
+        ):
+            try:
+                return fp8_runner.run_layer(
+                    self,
+                    li=li,
+                    x_heads=x_heads,
+                    probs=probs,
+                    ids=ids,
+                    active_heads=active_heads,
+                    head_start=head_start,
+                    num_experts=num_experts,
+                    top_k=top_k,
+                    d_expert=d_expert,
+                    out_buf=out_buf,
+                )
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                self._use_fp8_e8 = False
+                print(
+                    f"[MAGI2-EntroPack] FP8 (SM120 E8) unsupported on this checkpoint ({exc}); "
+                    "falling back to BF16 (Exact).",
+                    flush=True,
+                )
         in_place_out = out_buf is not None
         out = out_buf if in_place_out else torch.zeros(S, lH, D, dtype=torch.float32, device=self.device)
         out_h = torch.zeros(S, D, dtype=torch.float32, device=self.device) if in_place_out else None
@@ -1491,7 +1540,9 @@ class EntroPackMagi2Wrapper:
             entropack_compute=entropack_compute,
         )
         compute_str = "INT8 (Fast)" if getattr(self.reader, "_use_int8", False) else "BF16 (Exact)"
-        if getattr(self.reader, "_compact_kernel", None) is not None:
+        if getattr(self.reader, "_use_fp8_e8", False):
+            compute_str = "FP8 (SM120 E8)"
+        elif getattr(self.reader, "_compact_kernel", None) is not None:
             compute_str = "INT8 (Compact E8)"
         print(
             f"[MAGI2-EntroPack] Auto-plan ({self.hw.device_name}, sm_{self.hw.compute_capability[0]}{self.hw.compute_capability[1]}): "
