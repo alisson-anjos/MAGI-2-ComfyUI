@@ -275,7 +275,7 @@ This is only the part of the experts, not the whole video. The gain grows with t
 
 It is meant for cards that hold most of the experts in VRAM. `Auto` chooses for every layer: FP8 when all its experts are in VRAM, INT8 (Fast) otherwise. The default is still BF16 (Exact).
 
-Time for the experts of one whole layer, RTX 5090, Per-Expert 3.4b, 15,900 tokens (640x352, 5 s), synthetic input. The modes have not been compared in whole videos yet:
+Time for the experts of one whole layer, RTX 5090, Per-Expert 3.4b, 15,900 tokens (640x352, 5 s), synthetic input. `Auto` also made one whole 4-step video on this card without running out of VRAM, but the disk was the limit there, so its speed in whole videos is not measured yet:
 
 | Mode | Experts in VRAM | Experts in RAM | Difference from BF16 |
 | --- | --- | --- | --- |
