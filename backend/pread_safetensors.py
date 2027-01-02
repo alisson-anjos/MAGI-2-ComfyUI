@@ -22,6 +22,7 @@ import os
 import struct
 import sys
 import threading
+import time
 import warnings
 import weakref
 from collections.abc import Callable
@@ -32,6 +33,7 @@ import numpy as np
 import torch
 
 DirectRead = Callable[[Path, int, memoryview], int | None]
+PrimaryReadDone = Callable[[Path, int, int, float], None]
 
 _WIN_GENERIC_READ = 0x80000000
 _WIN_FILE_SHARE_READ = 0x00000001
@@ -503,9 +505,11 @@ class DirectFile:
 
 
 class _SingleSafetensors:
-    def __init__(self, path: Path, direct_io: bool = True, *, direct_read: DirectRead | None = None) -> None:
+    def __init__(self, path: Path, direct_io: bool = True, *, direct_read: DirectRead | None = None,
+                 on_primary_read: PrimaryReadDone | None = None) -> None:
         self.path = path
         self._direct_read = direct_read
+        self._on_primary_read = on_primary_read
         self._fd = os.open(str(self.path), os.O_RDONLY | getattr(os, "O_BINARY", 0))
         self._direct_fd = -1
         self._win_direct = False
@@ -736,11 +740,16 @@ class _SingleSafetensors:
                         raise RuntimeError(f"Short O_DIRECT read in {self.path} at {file_off}: got {n}, expected >= {max_valid}")
 
             # Let the native worker handle the padded tail crossing EOF.
-            if self._direct_read is not None and aligned_start + e <= fsize:
+            if (self._direct_read is not None or self._on_primary_read is not None) and aligned_start + e <= fsize:
                 def _routed(offset=aligned_start + s, dst=mv[s:e], fallback=_worker) -> None:
-                    n = self._direct_read(self.path, offset, dst)
+                    n = self._direct_read(self.path, offset, dst) if self._direct_read is not None else None
                     if n is None:
-                        fallback()
+                        if self._on_primary_read is None:
+                            fallback()
+                        else:
+                            start = time.perf_counter()
+                            fallback()
+                            self._on_primary_read(self.path, offset, len(dst), time.perf_counter() - start)
                     elif type(n) is not int or n != len(dst):
                         raise RuntimeError(
                             f"Invalid direct read in {self.path} at {offset}: got {n!r}, expected {len(dst)}"
@@ -897,12 +906,20 @@ class PreadSafetensors:
     the original bytes and return len(dst). Never retain dst. The callback
     runs concurrently on the existing I/O pool and must be thread-safe.
     Buffered reads and alignment padding beyond EOF use the original path.
+
+    Optional on_primary_read(path, offset, size_bytes, seconds) reports each
+    successful, unpadded native direct read, including a direct_read fallback.
+    Time excludes queuing and the routing callback. The observer runs on the
+    worker thread. It must be thread-safe and any exception fails the read.
     """
 
-    def __init__(self, path: str | Path, direct_io: bool = True, *, direct_read: DirectRead | None = None) -> None:
+    def __init__(self, path: str | Path, direct_io: bool = True, *, direct_read: DirectRead | None = None,
+                 on_primary_read: PrimaryReadDone | None = None) -> None:
         self.path = Path(path)
         self.direct_io = bool(direct_io)
-        self._direct_read = direct_read
+        self._read_options = {"direct_read": direct_read}
+        if on_primary_read is not None:
+            self._read_options["on_primary_read"] = on_primary_read
         self._shards: dict[str, _SingleSafetensors] = {}
         self._weight_map: dict[str, str] = {}
         self._keys: list[str] = []
@@ -932,7 +949,7 @@ class PreadSafetensors:
             self._weight_map = wmap
             self._keys = list(wmap.keys())
         else:
-            self._single = _SingleSafetensors(self.path, direct_io=self.direct_io, direct_read=direct_read)
+            self._single = _SingleSafetensors(self.path, direct_io=self.direct_io, **self._read_options)
             self.metadata = self._single.metadata
             self._header_cache = self._single.header
             self._keys = list(self._single.header.keys())
@@ -958,7 +975,7 @@ class PreadSafetensors:
                 shard = self._shards.get(fname)
                 if shard is None:
                     shard = _SingleSafetensors(
-                        self._shard_dir / fname, direct_io=self.direct_io, direct_read=self._direct_read
+                        self._shard_dir / fname, direct_io=self.direct_io, **self._read_options
                     )
                     self._shards[fname] = shard
         return shard

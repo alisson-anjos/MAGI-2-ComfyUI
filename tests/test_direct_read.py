@@ -67,6 +67,58 @@ class TestDirectRead(unittest.TestCase):
                     self.assertEqual(calls, [8192, 4096, 0] if callback else [])
                     self.assertEqual(reads, [12288, 8192, 0] if callback else [12288, 8192, 4096, 0])
 
+    def test_primary_timing_excludes_routing_and_padded_tail(self):
+        def primary(fd, views, offset):
+            data = self.contents[offset:offset + len(views[0])]
+            views[0][:len(data)] = data
+            return len(data)
+
+        def route(path, offset, dst):
+            if offset == 4096:
+                dst[:] = self.contents[offset:offset + len(dst)]
+                return len(dst)
+            return None
+
+        for source in (self.path, self.root):
+            for callback in (None, route):
+                seen = []
+                with reader.PreadSafetensors(source, direct_io=False, direct_read=callback,
+                        on_primary_read=lambda *args: seen.append(args)) as model:
+                    finish, jobs = self.jobs(model)
+                    with patch.object(os, "preadv", primary, create=True), patch.object(
+                        reader.time, "perf_counter", side_effect=[1., 1.25] * 3
+                    ):
+                        for job in reversed(jobs):
+                            job()
+                    self.assertEqual(finish().numpy().tobytes(), self.contents[53:])
+                    offsets = [8192, 0] if callback else [8192, 4096, 0]
+                    self.assertEqual(seen, [(self.path, off, 4096, .25) for off in offsets])
+
+    def test_no_timing_on_native_failure_or_when_not_requested(self):
+        seen = []
+        with reader.PreadSafetensors(self.path, direct_io=False, on_primary_read=lambda *a: seen.append(a)) as model:
+            _, jobs = self.jobs(model)
+            with patch.object(os, "preadv", return_value=0, create=True):
+                with self.assertRaisesRegex(RuntimeError, "Short O_DIRECT"):
+                    jobs[0]()
+            self.assertFalse(seen)
+        with reader.PreadSafetensors(self.path, direct_io=False, direct_read=lambda *_: None) as model:
+            _, jobs = self.jobs(model)
+            with patch.object(os, "preadv", return_value=4096, create=True), patch.object(
+                reader.time, "perf_counter", side_effect=AssertionError("unexpected clock")
+            ):
+                jobs[0]()
+
+    def test_observer_failure_propagates(self):
+        def fail(*args):
+            raise ValueError("observer failed")
+
+        with reader.PreadSafetensors(self.path, direct_io=False, on_primary_read=fail) as model:
+            _, jobs = self.jobs(model)
+            with patch.object(os, "preadv", return_value=4096, create=True):
+                with self.assertRaisesRegex(ValueError, "observer failed"):
+                    jobs[0]()
+
     def test_bad_counts(self):
         for count in (0, 4095, 4097, True):
             with reader.PreadSafetensors(self.path, direct_io=False, direct_read=lambda *_: count) as model:

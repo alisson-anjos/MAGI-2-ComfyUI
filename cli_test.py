@@ -46,7 +46,7 @@ def save_mp4(images: torch.Tensor, audio: dict, fps: float, out_path: Path) -> N
         Path(wav_path).unlink(missing_ok=True)
 
 
-def main(argv=None, *, direct_read=None) -> int:
+def main(argv=None, *, direct_read=None, on_primary_read=None) -> int:
     """Python launchers can pass a reader callback without changing process globals."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--unet", required=True, help="Path to a MAGI-2 .safetensors file or a sharded folder (qtip_2bit_sharded/, w4a8_sharded/).")
@@ -127,6 +127,7 @@ def main(argv=None, *, direct_read=None) -> int:
         model_bundle, cond, width, height, args.seconds, args.fps, args.steps, args.top_k, args.seed,
         first_frame=first_frame, cache_mode=args.cache_mode, batch_size=args.batch_size,
         direct_read=direct_read,
+        on_primary_read=on_primary_read,
         sampler_name=args.sampler, scheduler=args.scheduler,
         video_shift=args.video_shift, audio_shift=args.audio_shift,
     )
