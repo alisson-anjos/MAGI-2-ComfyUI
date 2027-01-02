@@ -6,18 +6,24 @@ on ``W_gate_up`` and ``<= 15`` on ``W_down``). Every half-integer up to ``+-8.0`
 and integer up to ``+-16.0`` is bit-exact in ``float8_e4m3fn``.
 
 This module:
-  1. Decodes raw ``q_E8`` directly into ``float8_e4m3fn`` using EntroPack's
-     existing ``kStoreF8E4M3`` CUDA unpacker with unit scales (no CuPy, no
-     Hadamard weight rotation, half the temporary slab memory of BF16).
-  2. Builds expert tile tables on GPU with zero per-slab CPU syncs.
-  3. Fuses token gather + dynamic per-token FP8 quantization.
-  4. Ultra-fuses ``W_gate_up`` FP8 grouped GEMM + ``SwiGLU7`` + static-scale
-     FP8 quantization (using the exact ``[-42, +56] * 8 -> [-336, +448]`` bound,
-     eliminating the ``[M, 4096]`` intermediate tensor and separate SwiGLU).
-  5. Fuses ``W_down`` FP8 grouped GEMM + ``router_weight * s_row`` + direct
-     FP32 ``tl.atomic_add`` scatter (eliminating ``slab_out`` and ``index_add_``).
-  6. Overlaps slab ``k+1`` decode on a secondary CUDA stream with slab ``k``
-     Tensor Core compute, using ``record_stream`` for caching-allocator safety.
+  1. Decodes raw ``q_E8`` directly into pre-allocated 2-slot ping-pong
+     ``float8_e4m3fn`` ring buffers (allocated on the compute stream) using
+     EntroPack's ``kStoreF8E4M3`` CUDA unpacker with unit scales. Eliminates
+     per-slab ``torch.empty``, ``.record_stream()`` multi-stream allocator
+     growth, per-slab CPU ``.synchronize()`` stalls, and periodic
+     ``torch.cuda.empty_cache()`` stalls on 12–32 GB cards.
+  2. Reuses EntroPack's small immutable per-slab tables and decode plan even
+     for RAM/SSD-streamed slabs (bounded by ``reader._decode_budget``).
+  3. Builds expert tile tables on GPU with zero per-slab CPU syncs.
+  4. Fuses token gather + dynamic per-token FP8 quantization.
+  5. Ultra-fuses ``W_gate_up`` FP8 grouped GEMM + ``SwiGLU7`` + DeepSeek-V3
+     style ``1x128`` dynamic blockwise FP8 quantization in registers (no
+     fixed global scale, zero second pass).
+  6. Fuses ``W_down`` ``1x128`` blockwise-scaled FP8 grouped GEMM +
+     ``router_weight * s_row`` + direct FP32 ``tl.atomic_add`` scatter.
+  7. Overlaps slab ``k+1`` H2D copy (``reader._copy_stream``) + decode
+     (``_decode_stream``) with slab ``k`` Tensor Core compute via non-blocking
+     CUDA events (``_dec_done``, ``_run_done``).
 
 Safety for non-SM120 users:
   ``usable(device)`` returns ``False`` on CPU, AMD ROCm, missing Triton/FP8,
@@ -35,7 +41,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from . import card_memory, rocm_guard
+from . import rocm_guard
 
 try:
     import triton
@@ -137,12 +143,13 @@ if triton is not None:
         tl.store(S_act + m, scale)
 
     @triton.jit
-    def _fp8_grouped_gemm_gu_fused_swiglu7_kernel(
+    def _fp8_grouped_gemm_gu_fused_swiglu7_block_kernel(
         X_fp8,
         S_act,
         W_fp8,
         S_row,
         Hid_fp8,
+        S_hid,
         Tiles,
         NumTiles,
         D: tl.constexpr,
@@ -151,11 +158,11 @@ if triton is not None:
         BN: tl.constexpr,
         BK: tl.constexpr,
         GROUP_M: tl.constexpr,
-        STATIC_SCALE: tl.constexpr,
     ):
+        """Fused W_gate_up FP8 grouped GEMM + SwiGLU7 + 1xBN dynamic blockwise FP8 quant."""
         pid = tl.program_id(0)
         num_m = tl.load(NumTiles)
-        num_n = D // BN
+        num_n: tl.constexpr = D // BN
         if pid >= num_m * num_n:
             return
         num_pid_in_group = GROUP_M * num_n
@@ -195,12 +202,17 @@ if triton is not None:
         gate = tl.minimum(acc_g * (s_a[:, None] * sr_g[None, :]), 7.0)
         up = tl.clamp(acc_u * (s_a[:, None] * sr_u[None, :]), -7.0, 7.0)
         v = gate * tl.sigmoid(1.702 * gate) * (up + 1.0)
-        q = tl.clamp(v * STATIC_SCALE, -448.0, 448.0).to(tl.float8e4nv)
+        # 1xBN dynamic blockwise FP8 scaling in registers (zero second pass)
+        amax = tl.max(tl.abs(v), axis=1)
+        s_blk = tl.maximum(amax / 448.0, 1e-12)
+        q = tl.clamp(v * (1.0 / s_blk[:, None]), -448.0, 448.0).to(tl.float8e4nv)
         tl.store(Hid_fp8 + row[:, None].to(tl.int64) * D + col[None, :], q, mask=row_mask[:, None])
+        tl.store(S_hid + row.to(tl.int64) * num_n + tile_n, s_blk, mask=row_mask)
 
     @triton.jit
-    def _fp8_grouped_gemm_dn_scatter_kernel(
+    def _fp8_grouped_gemm_dn_block_scatter_kernel(
         Hid_fp8,
+        S_hid,
         RouterWt,
         TokIdx,
         W_fp8,
@@ -214,11 +226,12 @@ if triton is not None:
         BN: tl.constexpr,
         BK: tl.constexpr,
         GROUP_M: tl.constexpr,
-        INV_STATIC_SCALE: tl.constexpr,
     ):
+        """Fused W_down 1xBK blockwise-scaled FP8 grouped GEMM + router_wt * s_row + atomic_add."""
         pid = tl.program_id(0)
         num_m = tl.load(NumTiles)
-        num_n = N // BN
+        num_n: tl.constexpr = N // BN
+        num_k: tl.constexpr = K // BK
         if pid >= num_m * num_n:
             return
         num_pid_in_group = GROUP_M * num_n
@@ -240,21 +253,33 @@ if triton is not None:
 
         w_base = W_fp8 + expert.to(tl.int64) * (N * K)
         acc = tl.zeros((BM, BN), tl.float32)
-        for t in range(0, K // BK):
+        for t in range(0, num_k):
             offs_k = t * BK + kk
             a = tl.load(Hid_fp8 + row[:, None].to(tl.int64) * K + offs_k[None, :], mask=row_mask[:, None], other=0.0)
             b = tl.load(w_base + col[:, None].to(tl.int64) * K + offs_k[None, :])
-            acc = tl.dot(a, tl.trans(b), acc)
+            s_h = tl.load(S_hid + row.to(tl.int64) * num_k + t, mask=row_mask, other=0.0)
+            acc += tl.dot(a, tl.trans(b)) * s_h[:, None]
 
-        row_scale = tl.load(RouterWt + row, mask=row_mask, other=0.0) * INV_STATIC_SCALE
+        row_scale = tl.load(RouterWt + row, mask=row_mask, other=0.0)
         s_r = tl.load(S_row + expert.to(tl.int64) * N + col)
         out = acc * (row_scale[:, None] * s_r[None, :])
         tok = tl.load(TokIdx + row, mask=row_mask, other=0).to(tl.int64)
         tl.atomic_add(Out + tok[:, None] * N + col[None, :], out, mask=row_mask[:, None])
 
 
+def _can_fast_launch(lr_cuda: Any) -> bool:
+    return all(
+        hasattr(lr_cuda, attr)
+        for attr in (
+            "decode_geometry", "_device_index", "_device_caps", "BLOCK_SIZE",
+            "_decode_plan", "_decode_launch", "_external_stream", "_kernel",
+            "_ensure_dynamic_shared", "cupy",
+        )
+    )
+
+
 class FP8E8ExpertRunner:
-    """Per-reader state (streams, LatticeBuffers cache, reusable GPU scratch) for SM120 FP8-E8 MoE."""
+    """Per-reader state (streams, bounded plan cache, 2-slot FP8 ring buffer) for SM120 FP8-E8 MoE."""
 
     def __init__(self, device: torch.device, overlap_decode: bool = True) -> None:
         from entropack.schemes.lattice_rans import cuda as lr_cuda
@@ -263,6 +288,7 @@ class FP8E8ExpertRunner:
         self.device = device
         self._lr_cuda = lr_cuda
         self._LatticeBuffers = LatticeBuffers
+        self._has_fast_launch = _can_fast_launch(lr_cuda)
         self._ones_cache: dict[tuple[tuple[int, ...], torch.dtype], Tensor] = {}
         self._lb_cache: dict[str, tuple[int, Any, Tensor, tuple[int, int]]] = {}
         # Slabs that only pass through: their small tables stay on the card with the decoder's plan, so that the next
@@ -273,6 +299,9 @@ class FP8E8ExpertRunner:
         self._decode_stream = torch.cuda.Stream(device=device) if self._overlap_decode else None
         self._dec_done = [torch.cuda.Event(enable_timing=False), torch.cuda.Event(enable_timing=False)]
         self._run_done = [torch.cuda.Event(enable_timing=False), torch.cuda.Event(enable_timing=False)]
+        self._slot_used = [False, False]
+        # Fixed 2-slot ping-pong FP8 ring buffers (allocated on compute_stream -> zero per-slab alloc or fragmentation)
+        self._fp8_ring: dict[tuple[str, int], Tensor] = {}
         self._scratch: dict[str, Any] = {
             "tok_start": torch.empty(64, dtype=torch.int32, device=device),
             "tile_start": torch.empty(64, dtype=torch.int32, device=device),
@@ -281,7 +310,7 @@ class FP8E8ExpertRunner:
             "x_fp8": None,
             "s_act": None,
             "hid_fp8": None,
-            "head_accum": None,
+            "s_hid": None,
         }
 
     def clear_cache(self) -> None:
@@ -289,31 +318,81 @@ class FP8E8ExpertRunner:
         self._ones_cache.clear()
         self._plans.clear()
         self._plan_bytes = 0
-        for k in ("x_fp8", "s_act", "hid_fp8", "head_accum"):
+        self._fp8_ring.clear()
+        self._slot_used = [False, False]
+        for k in ("x_fp8", "s_act", "hid_fp8", "s_hid"):
             self._scratch[k] = None
 
-    def _ensure_scratch(self, m_rows: int, cs: int, D: int, d_expert: int, bm: int) -> int:
+    def _release_layer_buffers(self, keep_ring: bool) -> None:
+        """Release transient ring/scratch buffers on <=32 GiB cards so Attention and VAE keep full headroom."""
+        if not keep_ring:
+            self._fp8_ring.clear()
+            self._slot_used = [False, False]
+            for k in ("x_fp8", "s_act", "hid_fp8", "s_hid"):
+                self._scratch[k] = None
+
+    def _get_fp8_slot(self, role: str, slot: int, rows: int, cols: int) -> Tensor:
+        key = (role, slot)
+        buf = self._fp8_ring.get(key)
+        need = rows * cols
+        if buf is None or buf.numel() < need:
+            buf = torch.empty((need,), dtype=torch.float8_e4m3fn, device=self.device)
+            self._fp8_ring[key] = buf
+        return buf[:need].view(rows, cols)
+
+    def _ensure_scratch(self, m_rows: int, cs: int, D: int, d_expert: int, bm: int, bk: int) -> int:
         sc = self._scratch
+        num_k = d_expert // bk
         max_tiles = (m_rows // bm) + cs + 8
         if sc["tiles"].shape[0] < max_tiles:
             sc["tiles"] = torch.empty((max_tiles, 3), dtype=torch.int32, device=self.device)
         if sc["tok_start"].shape[0] < cs:
             sc["tok_start"] = torch.empty(cs, dtype=torch.int32, device=self.device)
             sc["tile_start"] = torch.empty(cs, dtype=torch.int32, device=self.device)
-        if sc["x_fp8"] is None or sc["x_fp8"].shape[0] < m_rows or sc["x_fp8"].shape[1] != D or sc["hid_fp8"].shape[1] != d_expert:
-            alloc_m = max(m_rows, 65536)
+        if (
+            sc["x_fp8"] is None
+            or sc["x_fp8"].shape[0] < m_rows
+            or sc["x_fp8"].shape[1] != D
+            or sc["hid_fp8"].shape[1] != d_expert
+            or sc["s_hid"].shape[1] != num_k
+        ):
+            alloc_m = min(max(m_rows, 16384), 32768) if m_rows <= 32768 else m_rows
             sc["x_fp8"] = torch.empty((alloc_m, D), dtype=torch.float8_e4m3fn, device=self.device)
             sc["s_act"] = torch.empty((alloc_m,), dtype=torch.float32, device=self.device)
             sc["hid_fp8"] = torch.empty((alloc_m, d_expert), dtype=torch.float8_e4m3fn, device=self.device)
+            sc["s_hid"] = torch.empty((alloc_m, num_k), dtype=torch.float32, device=self.device)
         return max_tiles
 
-    def decode_slab_fp8(self, reader, key: str, blob_gpu: Tensor) -> tuple[Tensor, Tensor]:
+    def _decode_into_ring(self, lb: Any, shape: tuple[int, int], role: str, slot: int) -> Tensor:
+        lr = self._lr_cuda
+        info = lr.decode_geometry(lb._asdict(), shape)
+        rows, cols = info["rows"], info["cols"]
+        prob_bits = info["prob_bits"]
+        payload = lb.payload
+        dev_idx = lr._device_index(payload)
+        caps = lr._device_caps.caps(dev_idx)
+        threads = lr._device_caps.resolve_threads(caps, None, lr.BLOCK_SIZE)
+        plan = lr._decode_plan(lb.layout, lb.stream_meta, lb.freq_tables, info, caps, threads)
+        output = self._get_fp8_slot(role, slot, rows, cols)
+        torch_stream = torch.cuda.current_stream(payload.device)
+        kernel_name, shared, args = lr._decode_launch(plan, lb, output, rows, cols, True)
+        launch_blocks = max(1, -(-plan.vector_tiles // (threads // caps.warp_size)))
+        with lr.cupy.cuda.Device(dev_idx), lr._external_stream(torch_stream):
+            kernel = lr._kernel(dev_idx, prob_bits, kernel_name)
+            lr._ensure_dynamic_shared(kernel, shared)
+            kernel((launch_blocks,), (threads,), args, shared_mem=shared)
+        return output
+
+    def decode_slab_fp8(
+        self, reader, key: str, blob_gpu: Tensor, *, role: str | None = None, slot: int = 0
+    ) -> tuple[Tensor, Tensor]:
         """Decode an EntroPack E8 slab straight into unscaled float8_e4m3fn + fp32 row scales."""
         ptr = int(blob_gpu.data_ptr())
         hit = self._lb_cache.get(key)
         if hit is not None and hit[0] == ptr:
             _, lb, s_row, shape = hit
             keep = False
+            tables: tuple[Tensor, Tensor, Tensor] | None = None
         else:
             parsed = reader._ep_meta_cache.get(key)
             if parsed is not None and reader._ct_views_fn is not None:
@@ -347,13 +426,16 @@ class FP8E8ExpertRunner:
             if in_vram:
                 self._lb_cache[key] = (ptr, lb, s_row, shape)
             else:
-                # The scales are a view of the slot this slab arrived in. The next slab for that slot is copied over it
-                # while the card may still calculate with these scales, so they need their own place.
+                # The scales are a view of the staging slot this slab arrived in; clone so the next H2D copy cannot race.
                 s_row = s_row.clone()
-        q_fp8 = self._lr_cuda.decode(
-            lb, shape=shape, dtype=torch.float8_e4m3fn, threads_per_block=None, l2_prefetch=True
-        )
-        if keep:
+
+        if role is not None and getattr(self, "_has_fast_launch", False) and blob_gpu.is_cuda:
+            q_fp8 = self._decode_into_ring(lb, shape, role, slot)
+        else:
+            q_fp8 = self._lr_cuda.decode(
+                lb, shape=shape, dtype=torch.float8_e4m3fn, threads_per_block=None, l2_prefetch=True
+            )
+        if keep and tables is not None:
             from .entropack_ops import _plan_bytes
 
             size = _plan_bytes(SimpleNamespace(buffers={"layout": tables[2]})) + sum(t.nbytes for t in tables)
@@ -377,12 +459,13 @@ class FP8E8ExpertRunner:
         D: int,
         d_expert: int,
     ) -> None:
-        """Execute fused FP8-E8 gate_up+SwiGLU7 -> down+atomic_add for one slab or expert slice."""
+        """Execute fused FP8-E8 gate_up+SwiGLU7 (1x128 blockwise) -> down+atomic_add."""
         m_rows = int(c_toks.numel())
         if m_rows == 0:
             return
         bm = 64
-        max_tiles = self._ensure_scratch(m_rows, e_len, D, d_expert, bm)
+        bk = 128
+        max_tiles = self._ensure_scratch(m_rows, e_len, D, d_expert, bm, bk)
         sc = self._scratch
         e_pad = triton.next_power_of_2(max(1, e_len))
         _gpu_tile_prefix_kernel[(1,)](
@@ -396,18 +479,19 @@ class FP8E8ExpertRunner:
         x_fp8 = sc["x_fp8"][:m_rows]
         s_act = sc["s_act"][:m_rows]
         hid_fp8 = sc["hid_fp8"][:m_rows]
+        s_hid = sc["s_hid"][:m_rows]
 
         _fused_gather_fp8_quant_kernel[(m_rows,)](xh, c_toks, x_fp8, s_act, m_rows, K=D, num_warps=4)
-        _fp8_grouped_gemm_gu_fused_swiglu7_kernel[(max_tiles * (d_expert // 64),)](
-            x_fp8, s_act, w_gu_fp8, s_gu, hid_fp8,
+        _fp8_grouped_gemm_gu_fused_swiglu7_block_kernel[(max_tiles * (d_expert // bk),)](
+            x_fp8, s_act, w_gu_fp8, s_gu, hid_fp8, s_hid,
             sc["tiles"], sc["num_tiles"],
-            D=d_expert, K=D, BM=bm, BN=64, BK=128, GROUP_M=8, STATIC_SCALE=8.0,
-            num_warps=4, num_stages=3,
+            D=d_expert, K=D, BM=bm, BN=bk, BK=128, GROUP_M=8,
+            num_warps=8, num_stages=2,
         )
-        _fp8_grouped_gemm_dn_scatter_kernel[(max_tiles * (D // 128),)](
-            hid_fp8, c_wts, c_toks, w_dn_fp8, s_dn, out_h,
+        _fp8_grouped_gemm_dn_block_scatter_kernel[(max_tiles * (D // 128),)](
+            hid_fp8, s_hid, c_wts, c_toks, w_dn_fp8, s_dn, out_h,
             sc["tiles"], sc["num_tiles"],
-            N=D, K=d_expert, BM=bm, BN=128, BK=128, GROUP_M=8, INV_STATIC_SCALE=0.125,
+            N=D, K=d_expert, BM=bm, BN=128, BK=bk, GROUP_M=8,
             num_warps=8, num_stages=3,
         )
 
@@ -476,53 +560,66 @@ class FP8E8ExpertRunner:
             return out
 
         compute_stream = torch.cuda.current_stream(self.device)
+        total_vram_gb = torch.cuda.get_device_properties(self.device).total_memory / (1024 ** 3)
+        keep_resident = total_vram_gb >= 40.0
         use_ov = self._decode_stream is not None and len(active_jobs) >= 2
+        use_ring = self._has_fast_launch
+        if use_ring:
+            # Allocate fixed 2-slot FP8 ring on compute_stream so _decode_stream never creates a separate allocator pool.
+            n_slots = 2 if use_ov else 1
+            for s_idx in range(n_slots):
+                self._get_fp8_slot("gu", s_idx, cs * 2 * d_expert, D)
+                self._get_fp8_slot("dn", s_idx, cs * D, d_expert)
+            if use_ov and self._decode_stream is not None:
+                self._decode_stream.wait_stream(compute_stream)
         decoded: dict[int, tuple[Tensor, Tensor, Tensor, Tensor]] = {}
+        self._slot_used = [False, False]
 
         def _stage_and_decode(ji: int, stream: torch.cuda.Stream) -> None:
             gk, dk = active_jobs[ji][0], active_jobs[ji][1]
             slot = ji & 1
-            # Copy on the reader's own stream, so that a slab arrives while the one before it is being decoded. The slot is
-            # free as soon as the slab that was in it is decoded.
-            copier = reader._copy_stream or stream
-            if copier is not stream:
+            # Copy on reader's copy stream while previous slab decodes; staging slot is free once previous decode finished.
+            copier = getattr(reader, "_copy_stream", None) or stream
+            if copier is not stream and self._slot_used[slot]:
                 copier.wait_event(self._dec_done[slot])
             g_v, g_blob = reader._stage_slab_h2d(gk, ("gu", slot), stream=copier)
             d_v, d_blob = reader._stage_slab_h2d(dk, ("dn", slot), stream=copier)
             if copier is not stream:
                 stream.wait_event(copier.record_event())
             with torch.cuda.stream(stream):
+                if use_ring and self._slot_used[slot]:
+                    # Wait asynchronously on GPU for compute_stream to finish reading this FP8 ring slot.
+                    stream.wait_event(self._run_done[slot])
                 if not g_v and reader.vram_cache_bytes > 0:
                     g_blob = reader._maybe_cache_vram_slab(gk, g_blob)
                 if not d_v and reader.vram_cache_bytes > 0:
                     d_blob = reader._maybe_cache_vram_slab(dk, d_blob)
                 if any(k not in self._lb_cache and k not in self._plans for k in (gk, dk)):
                     stream.synchronize()
-                w_gu_fp8, s_gu = self.decode_slab_fp8(reader, gk, g_blob)
-                w_dn_fp8, s_dn = self.decode_slab_fp8(reader, dk, d_blob)
+                r_gu = "gu" if use_ring else None
+                r_dn = "dn" if use_ring else None
+                w_gu_fp8, s_gu = self.decode_slab_fp8(reader, gk, g_blob, role=r_gu, slot=slot)
+                w_dn_fp8, s_dn = self.decode_slab_fp8(reader, dk, d_blob, role=r_dn, slot=slot)
                 w_gu_fp8 = w_gu_fp8.reshape(cs, 2 * d_expert, D)
                 s_gu = s_gu.reshape(cs, 2 * d_expert)
                 w_dn_fp8 = w_dn_fp8.reshape(cs, D, d_expert)
                 s_dn = s_dn.reshape(cs, D)
                 self._dec_done[slot].record(stream)
+            self._slot_used[slot] = True
             decoded[ji] = (w_gu_fp8, s_gu, w_dn_fp8, s_dn)
 
         if use_ov:
             assert self._decode_stream is not None
             _stage_and_decode(0, self._decode_stream)
 
-        out_h = self._scratch.get("head_accum")
-        if out_h is None or out_h.shape != (S, D):
-            out_h = torch.zeros((S, D), dtype=torch.float32, device=self.device)
-            self._scratch["head_accum"] = out_h
-
+        out_h = torch.zeros((S, D), dtype=torch.float32, device=self.device)
         written_heads: set[int] = set()
-        _max_slab_toks = 131072
+        _max_slab_toks = 32768
         cur_pos = -1
         xh: Tensor | None = None
 
-        for ji, (gu_key, dn_key, pos, slab_toks, slab_wts, slab_counts, slab_counts_gpu) in enumerate(active_jobs):
-            try:
+        try:
+            for ji, (gu_key, dn_key, pos, slab_toks, slab_wts, slab_counts, slab_counts_gpu) in enumerate(active_jobs):
                 if not reader._queue_ahead(dn_key):
                     ahead_keys: list[str] = []
                     for j2 in range(ji + 1, min(len(active_jobs), ji + 1 + max(1, reader.prefetch_ahead // 2))):
@@ -531,24 +628,19 @@ class FP8E8ExpertRunner:
                     if ahead_keys:
                         reader.prefetch_slabs(ahead_keys)
 
+                slot = ji & 1
                 if use_ov:
-                    slot = ji & 1
                     compute_stream.wait_event(self._dec_done[slot])
                     w_gu_fp8, s_gu, w_dn_fp8, s_dn = decoded.pop(ji)
-                    w_gu_fp8.record_stream(compute_stream)
+                    if not use_ring:
+                        w_gu_fp8.record_stream(compute_stream)
+                        w_dn_fp8.record_stream(compute_stream)
                     s_gu.record_stream(compute_stream)
-                    w_dn_fp8.record_stream(compute_stream)
                     s_dn.record_stream(compute_stream)
                     if ji + 1 < len(active_jobs):
                         assert self._decode_stream is not None
-                        if ji > 0:
-                            # PyTorch reuses the memory of a slab (100 MB) only after the card is done with it. Without
-                            # this wait we ask for new memory for every slab, far ahead of the card, until it is full.
+                        if not use_ring and ji > 0:
                             self._run_done[1 - slot].synchronize()
-                        if ji % 8 == 0 and card_memory.over_limit(self.device, 0.5):
-                            # Only what is in use now stays. Everything before this slab is finished first.
-                            torch.cuda.synchronize(self.device)
-                            torch.cuda.empty_cache()
                         _stage_and_decode(ji + 1, self._decode_stream)
                 else:
                     g_v, g_blob = reader._stage_slab_h2d(gu_key, "gu")
@@ -557,8 +649,10 @@ class FP8E8ExpertRunner:
                         g_blob = reader._maybe_cache_vram_slab(gu_key, g_blob)
                     if not d_v and reader.vram_cache_bytes > 0:
                         d_blob = reader._maybe_cache_vram_slab(dn_key, d_blob)
-                    w_gu_fp8, s_gu = self.decode_slab_fp8(reader, gu_key, g_blob)
-                    w_dn_fp8, s_dn = self.decode_slab_fp8(reader, dn_key, d_blob)
+                    r_gu = "gu" if use_ring else None
+                    r_dn = "dn" if use_ring else None
+                    w_gu_fp8, s_gu = self.decode_slab_fp8(reader, gu_key, g_blob, role=r_gu, slot=0)
+                    w_dn_fp8, s_dn = self.decode_slab_fp8(reader, dn_key, d_blob, role=r_dn, slot=0)
                     w_gu_fp8 = w_gu_fp8.reshape(cs, 2 * d_expert, D)
                     s_gu = s_gu.reshape(cs, 2 * d_expert)
                     w_dn_fp8 = w_dn_fp8.reshape(cs, D, d_expert)
@@ -599,20 +693,19 @@ class FP8E8ExpertRunner:
                             tok_off += c_tot
                         e_off = e_end
 
+                if use_ov:
+                    self._run_done[slot].record(compute_stream)
+
                 if ji + 1 == len(active_jobs) or active_jobs[ji + 1][2] != pos:
                     out[:, h].copy_(out_h.to(out.dtype) if in_place_out else out_h)
                     written_heads.add(h)
 
                 del w_gu_fp8, s_gu, w_dn_fp8, s_dn
-                if use_ov:
-                    self._run_done[ji & 1].record(compute_stream)
-            except BaseException:
-                if use_ov and self._decode_stream is not None:
-                    try:
-                        self._decode_stream.synchronize()
-                    except Exception:
-                        pass
-                raise
+        finally:
+            if use_ov and self._decode_stream is not None:
+                compute_stream.wait_stream(self._decode_stream)
+            del out_h
+            self._release_layer_buffers(keep_resident)
 
         if in_place_out:
             for h in range(lH):

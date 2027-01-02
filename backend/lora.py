@@ -244,7 +244,13 @@ def load_lora_entries(lora_specs: Sequence[dict]) -> dict[str, list[tuple[Tensor
             if a.ndim == 2:
                 rank = int(a.shape[0])
             elif a.ndim == 3:
-                rank = int(a.shape[1])
+                if a.shape[0] == 1 and b.ndim == 3 and b.shape[0] == 1:
+                    # Single-modality 3D LoRA layout [1, rank, in] / [1, out, rank] (e.g. RadixArk/MAGI-2-Ludicrous-Preview)
+                    a = a[0].contiguous()
+                    b = b[0].contiguous()
+                    rank = int(a.shape[0])
+                else:
+                    rank = int(a.shape[1])
             else:
                 raise ValueError(f"Unsupported lora_A shape {tuple(a.shape)} at {pfx} in {path}")
             if rank <= 0:
