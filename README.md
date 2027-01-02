@@ -111,7 +111,7 @@ The model on another SSD: add `--dir D:/magi2`. Details in the [setup guide](SET
 | --- | --- |
 | `sampler_name` | `unipc2_bh2_logsnr` |
 | `scheduler` | `magi2_shifted` |
-| `steps` | `16` for the best quality (our suggestion), `8` for half the time |
+| `steps` | We recommend at least `8` for LogSNR. Use `16` for better quality without a LoRA. |
 | `video_shift` / `audio_shift` | `7` / `3` |
 | `speed_mode` / `grow` | `Exact` / `Off` |
 | `attention_backend` | `Mamad Attention` *(default: native INT8 CUDA, auto-falls back to `Flash H8` on other cards)* |
