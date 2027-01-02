@@ -165,6 +165,120 @@ class LoraInteropTests(unittest.TestCase):
                 load_lora_entries([{"path": Path(d) / "mamad.safetensors", "strength": 1.0, "sound_strength": "same"}])
             self.assertIn("recommends strength=0, sound_strength=1", buf.getvalue())
 
+    def test_single_modality_3d_squeeze_and_alpha_scaling(self):
+        """Verify [1, r, in] / [1, out, r] single-modality 3D LoRA tensors (e.g. RadixArk/MAGI-2-Ludicrous-Preview)
+        are squeezed to 2D on load and that lora_alpha / rank scaling works for both [1, r, in] and [3, r, in] layouts."""
+        torch.manual_seed(7)
+        rank, in_f, out_f = 16, 12, 10
+        a1_3d = torch.randn(1, rank, in_f, dtype=torch.bfloat16)
+        b1_3d = torch.randn(1, out_f, rank, dtype=torch.bfloat16)
+        a3_3d = torch.randn(3, rank, in_f, dtype=torch.bfloat16)
+        b3_3d = torch.randn(3, out_f, rank, dtype=torch.bfloat16)
+        # Separate module with per-module .alpha tensor overriding metadata lora_alpha
+        a1_ov = torch.randn(1, 8, in_f, dtype=torch.bfloat16)
+        b1_ov = torch.randn(1, out_f, 8, dtype=torch.bfloat16)
+        a3_ov = torch.randn(3, 8, in_f, dtype=torch.bfloat16)
+        b3_ov = torch.randn(3, out_f, 8, dtype=torch.bfloat16)
+
+        pfx_single = "block.layers.2.mlp.shared_down_proj"
+        pfx_multi = "block.layers.2.attention.linear_qkv"
+        pfx_single_ov = "block.layers.3.mlp.shared_down_proj"
+        pfx_multi_ov = "block.layers.3.attention.linear_qkv"
+
+        with tempfile.TemporaryDirectory() as d:
+            # 1) File metadata lora_alpha=4 with rank=16 -> ratio 0.25 (same ratio as alpha=32, rank=128)
+            p_meta = Path(d) / "ludicrous_like.safetensors"
+            save_file(
+                {
+                    f"{pfx_single}.lora_A": a1_3d,
+                    f"{pfx_single}.lora_B": b1_3d,
+                    f"{pfx_multi}.lora_A": a3_3d,
+                    f"{pfx_multi}.lora_B": b3_3d,
+                    f"{pfx_single_ov}.lora_A": a1_ov,
+                    f"{pfx_single_ov}.lora_B": b1_ov,
+                    f"{pfx_single_ov}.alpha": torch.tensor(2.0),
+                    f"{pfx_multi_ov}.lora_A": a3_ov,
+                    f"{pfx_multi_ov}.lora_B": b3_ov,
+                    f"{pfx_multi_ov}.alpha": torch.tensor(6.0),
+                },
+                str(p_meta),
+                metadata={"lora_alpha": "4"},
+            )
+            loaded = load_lora_entries([{"path": p_meta, "strength": 0.8, "sound_strength": "0.4"}])
+
+            # [1, r, in] / [1, out, r] squeezed to 2D with metadata alpha/rank = 4/16 = 0.25
+            a_s, b_s, v_s, s_s, _, _ = loaded[pfx_single][0]
+            self.assertEqual(tuple(a_s.shape), (rank, in_f))
+            self.assertEqual(tuple(b_s.shape), (out_f, rank))
+            self.assertAlmostEqual(v_s, 0.8 * (4.0 / rank), places=6)
+            self.assertAlmostEqual(s_s, 0.4 * (4.0 / rank), places=6)
+
+            # [3, r, in] / [3, out, r] preserved as 3D with metadata alpha/rank = 4/16 = 0.25
+            a_m, b_m, v_m, s_m, _, _ = loaded[pfx_multi][0]
+            self.assertEqual(tuple(a_m.shape), (3, rank, in_f))
+            self.assertEqual(tuple(b_m.shape), (3, out_f, rank))
+            self.assertAlmostEqual(v_m, 0.8 * (4.0 / rank), places=6)
+            self.assertAlmostEqual(s_m, 0.4 * (4.0 / rank), places=6)
+
+            # Per-module .alpha overrides metadata lora_alpha for both [1, r, in] and [3, r, in]
+            a_so, b_so, v_so, s_so, _, _ = loaded[pfx_single_ov][0]
+            self.assertEqual(tuple(a_so.shape), (8, in_f))
+            self.assertEqual(tuple(b_so.shape), (out_f, 8))
+            self.assertAlmostEqual(v_so, 0.8 * (2.0 / 8.0), places=6)
+            self.assertAlmostEqual(s_so, 0.4 * (2.0 / 8.0), places=6)
+
+            a_mo, b_mo, v_mo, s_mo, _, _ = loaded[pfx_multi_ov][0]
+            self.assertEqual(tuple(a_mo.shape), (3, 8, in_f))
+            self.assertEqual(tuple(b_mo.shape), (3, out_f, 8))
+            self.assertAlmostEqual(v_mo, 0.8 * (6.0 / 8.0), places=6)
+            self.assertAlmostEqual(s_mo, 0.4 * (6.0 / 8.0), places=6)
+
+            # 2) Default alpha == rank (ratio 1.0) when neither metadata nor .alpha is set
+            p_def = Path(d) / "default_alpha.safetensors"
+            save_file(
+                {
+                    f"{pfx_single}.lora_A": a1_3d,
+                    f"{pfx_single}.lora_B": b1_3d,
+                    f"{pfx_multi}.lora_A": a3_3d,
+                    f"{pfx_multi}.lora_B": b3_3d,
+                },
+                str(p_def),
+            )
+            loaded_def = load_lora_entries([{"path": p_def, "strength": 1.0, "sound_strength": "same"}])
+            self.assertEqual(loaded_def[pfx_single][0][2:4], (1.0, 1.0))
+            self.assertEqual(loaded_def[pfx_multi][0][2:4], (1.0, 1.0))
+
+        # 3) Apply loaded adapters on num_modality=1 (uniform and split) and num_modality=3
+        sizes = [4, 3, 2]
+        x = torch.randn(sum(sizes), in_f, dtype=torch.bfloat16)
+        base = torch.randn(sum(sizes), out_f, dtype=torch.bfloat16)
+
+        # num_modality=1 uniform
+        out_m1_u = apply_lora_delta(base, x, sizes, num_modality=1, adapters=[(a_s, b_s, v_s, v_s)])
+        ref_m1_u = base + ((x @ a1_3d[0].t() @ b1_3d[0].t()) * v_s).to(base.dtype)
+        self.assertTrue(torch.allclose(out_m1_u, ref_m1_u, atol=2e-2, rtol=2e-2))
+
+        # num_modality=1 split video/text vs audio
+        out_m1_s = apply_lora_delta(base, x, sizes, num_modality=1, adapters=[(a_s, b_s, v_s, s_s)])
+        ref_vid = base[:4] + ((x[:4] @ a1_3d[0].t() @ b1_3d[0].t()) * v_s).to(base.dtype)
+        ref_aud = base[4:7] + ((x[4:7] @ a1_3d[0].t() @ b1_3d[0].t()) * s_s).to(base.dtype)
+        ref_txt = base[7:] + ((x[7:] @ a1_3d[0].t() @ b1_3d[0].t()) * v_s).to(base.dtype)
+        self.assertTrue(torch.allclose(out_m1_s[:4], ref_vid, atol=2e-2, rtol=2e-2))
+        self.assertTrue(torch.allclose(out_m1_s[4:7], ref_aud, atol=2e-2, rtol=2e-2))
+        self.assertTrue(torch.allclose(out_m1_s[7:], ref_txt, atol=2e-2, rtol=2e-2))
+
+        # num_modality=3 with [3, r, in] / [3, out, r]
+        out_m3 = apply_lora_delta(base, x, sizes, num_modality=3, adapters=[(a_m, b_m, v_m, s_m)])
+        self.assertTrue(
+            torch.allclose(out_m3[:4], base[:4] + ((x[:4] @ a3_3d[0].t() @ b3_3d[0].t()) * v_m).to(base.dtype), atol=2e-2, rtol=2e-2)
+        )
+        self.assertTrue(
+            torch.allclose(out_m3[4:7], base[4:7] + ((x[4:7] @ a3_3d[1].t() @ b3_3d[1].t()) * s_m).to(base.dtype), atol=2e-2, rtol=2e-2)
+        )
+        self.assertTrue(
+            torch.allclose(out_m3[7:], base[7:] + ((x[7:] @ a3_3d[2].t() @ b3_3d[2].t()) * v_m).to(base.dtype), atol=2e-2, rtol=2e-2)
+        )
+
     def test_schedule_respects_sound_only_lora(self):
         late = schedule([{"strength": 0.0, "sound_strength": "1", "first_step": 5}], 8)
         self.assertEqual(late.tolist(), [1, 0.9375, 0.875, 0.8125, 0.75, 0.5625, 0.375, 0.1875, 0])

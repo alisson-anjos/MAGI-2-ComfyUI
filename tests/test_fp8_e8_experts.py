@@ -197,3 +197,69 @@ def test_auto_uses_fp8_only_for_a_layer_that_is_completely_in_vram():
     assert not check(reader, 5, [0, 1], 256) and not check(reader, 6, [1], 256)
     del reader._vram_cache[keys[-1]]
     assert check(reader, 5, [1], 256) and not check(reader, 5, [1, 2], 256)
+
+
+def test_fp8_ring_buffer_reuses_slots_and_releases_on_low_vram():
+    runner = object.__new__(fp8_e8_experts.FP8E8ExpertRunner)
+    runner.device = torch.device("cpu")
+    runner._fp8_ring = {}
+    runner._slot_used = [True, True]
+    runner._scratch = {"x_fp8": torch.zeros(4), "s_act": torch.zeros(4), "hid_fp8": torch.zeros(4), "s_hid": torch.zeros(4)}
+
+    a = runner._get_fp8_slot("gu", 0, 16, 8)
+    b = runner._get_fp8_slot("gu", 0, 16, 8)
+    c = runner._get_fp8_slot("gu", 1, 16, 8)
+    assert a.data_ptr() == b.data_ptr()
+    assert a.data_ptr() != c.data_ptr()
+    assert a.shape == (16, 8) and a.dtype == torch.float8_e4m3fn
+
+    # High-VRAM (>40 GiB) keeps ring/scratch resident; <=32 GiB releases between layers
+    runner._release_layer_buffers(keep_ring=True)
+    assert len(runner._fp8_ring) == 2 and runner._scratch["x_fp8"] is not None
+    runner._release_layer_buffers(keep_ring=False)
+    assert len(runner._fp8_ring) == 0 and runner._slot_used == [False, False]
+    assert all(runner._scratch[k] is None for k in ("x_fp8", "s_act", "hid_fp8", "s_hid"))
+
+
+@pytest.mark.skipif(
+    not (torch.cuda.is_available() and fp8_e8_experts.usable(torch.device("cuda", 0))),
+    reason="Requires NVIDIA SM120 Blackwell GPU with Triton and EntroPack",
+)
+def test_fp8_e8_1x128_blockwise_handles_small_activations_without_underflow():
+    """Verify 1x128 dynamic blockwise SwiGLU7 keeps high cosine even on small activation magnitudes."""
+    from backend import w4a8_ops
+
+    dev = torch.device("cuda", 0)
+    torch.manual_seed(999)
+    E, S, M, D, d_expert = 4, 256, 512, 512, 2048
+    # Small-scale inputs that previously lost precision under fixed STATIC_SCALE=8.0
+    xh = torch.randn(S, D, device=dev, dtype=torch.bfloat16) * 0.05
+    q_gu = (torch.randint(-6, 7, (E, 2 * d_expert, D), device=dev, dtype=torch.float32) * 0.5)
+    q_dn = (torch.randint(-6, 7, (E, D, d_expert), device=dev, dtype=torch.float32) * 0.5)
+    s_gu = torch.rand(E, 2 * d_expert, device=dev, dtype=torch.float32) * 0.01 + 0.002
+    s_dn = torch.rand(E, D, device=dev, dtype=torch.float32) * 0.01 + 0.002
+
+    w_gu_bf16 = (q_gu * s_gu[:, :, None]).to(torch.bfloat16)
+    w_dn_bf16 = (q_dn * s_dn[:, :, None]).to(torch.bfloat16)
+    counts = [M // E] * E
+    toks = torch.randint(0, S, (M,), device=dev, dtype=torch.int64)
+    wts = torch.rand(M, device=dev, dtype=torch.float32) * 0.5 + 0.1
+
+    tab, bm = w4a8_ops._build_tile_table(counts, dev)
+    gu_ref = w4a8_ops._grouped_mm_triton(xh.index_select(0, toks), w_gu_bf16, tab, bm)
+    hid_ref = w4a8_ops._swiglu7_fast(gu_ref).to(torch.bfloat16)
+    dn_ref = w4a8_ops._grouped_mm_triton(hid_ref, w_dn_bf16, tab, bm)
+    out_ref = torch.zeros(S, D, device=dev, dtype=torch.float32)
+    out_ref.index_add_(0, toks, dn_ref.float() * wts[:, None])
+
+    runner = fp8_e8_experts.FP8E8ExpertRunner(dev, overlap_decode=False)
+    out_fp8 = torch.zeros(S, D, device=dev, dtype=torch.float32)
+    runner.run_chunk(
+        xh, out_fp8, toks, wts, torch.tensor(counts, dtype=torch.int32, device=dev),
+        q_gu.to(torch.float8_e4m3fn), s_gu, q_dn.to(torch.float8_e4m3fn), s_dn, E, D, d_expert,
+    )
+    cos = torch.nn.functional.cosine_similarity(out_fp8.flatten(), out_ref.flatten(), dim=0).item()
+    rel = ((out_fp8 - out_ref).norm() / out_ref.norm()).item()
+    assert cos > 0.999, f"Expected cos > 0.999 on small activations, got {cos}"
+    assert rel < 0.05, f"Expected rel < 0.05 on small activations, got {rel}"
+
