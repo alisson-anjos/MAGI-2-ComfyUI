@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from .backend.paths import (
     choices_for,
@@ -340,6 +341,13 @@ _MAGI2_SCHEDULERS = [
 ]
 
 
+def _schedulers() -> list[str]:
+    """Ours, then every other scheduler that this ComfyUI has, also from other extensions. Read each time the node list
+    is made, because an extension can add its schedulers after this one was loaded."""
+    native = getattr(sys.modules.get("comfy.samplers"), "SCHEDULER_NAMES", None) or []
+    return _MAGI2_SCHEDULERS + [name for name in native if name not in _MAGI2_SCHEDULERS]
+
+
 class MAGI2W4A8Sampler:
     CATEGORY = "MAGI-2/legacy"
     RETURN_TYPES = ("MAGI2_SAMPLES",)
@@ -377,7 +385,7 @@ class MAGI2W4A8Sampler:
                     "default": "euler",
                     "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. A SAMPLER wire overrides this choice.",
                 }),
-                "scheduler": (_MAGI2_SCHEDULERS, {
+                "scheduler": (_schedulers(), {
                     "default": "magi2_shifted",
                     "tooltip": "Noise schedule (ignored when a SIGMAS wire is connected). magi2_shifted is Sand AI's official shifted schedule.",
                 }),
@@ -1032,9 +1040,9 @@ class MAGI2LoadModel:
                     "tooltip": "Only for the QTIP versions, when you make several videos in a row. The experts in RAM stay there, locked, after a video: "
                                "the next one starts sooner. That RAM is not free for other programs until you make a video with this off or restart ComfyUI.",
                 }),
-                "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)", "INT8 (Compact E8)", "FP8 (SM120 E8)"], {
+                "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)", "INT8 (Compact E8)", "FP8 (SM120 E8)", "Auto"], {
                     "default": "BF16 (Exact)", "advanced": True,
-                    "tooltip": "Only for EntroPack. How the experts are computed. BF16 (Exact) = 16 bit. INT8 (Fast) = experimental, RTX 40 and 50: this part took 15 % less time at 40,000 tokens and 33 % less at 115,000 on an RTX 5090, with a difference of about 1.3 %. INT8 (Compact E8) is experimental. It preserves the INT8 rounding while using smaller temporary weights on eligible cached slabs. Cold or unsupported slabs use INT8 (Fast). FP8 (SM120 E8) = experimental, RTX 50 / Blackwell (sm_120+): decodes raw E8 lattice points directly to FP8 E4M3 with fused SwiGLU7 and atomic scatter (no CuPy, no Hadamard rotation; ~1.8x faster than INT8 (Fast) on Blackwell). Cards without support fall back to BF16.",
+                    "tooltip": "Only for EntroPack. How the experts are computed. BF16 (Exact) = 16 bit. INT8 (Fast) = experimental, RTX 40 and 50: this part took 15 % less time at 40,000 tokens and 33 % less at 115,000 on an RTX 5090, with a difference of about 1.3 %. INT8 (Compact E8) is experimental. It preserves the INT8 rounding while using smaller temporary weights on eligible cached slabs. Cold or unsupported slabs use INT8 (Fast). FP8 (SM120 E8) = experimental, RTX 50 / RTX PRO Blackwell and newer, only for EntroPack E8. WARNING: made for cards with a lot of VRAM, such as an RTX PRO 6000 (96 GB). It is faster only when most of the experts are in VRAM. With the experts in RAM it was about 50 % slower than INT8 (Fast), so with 32 GB or less use INT8 or Auto. Less exact: a difference of about 4 % against 1.3 %. Other cards use BF16. Auto = experimental: FP8 for the layers that are completely in VRAM and INT8 (Fast) for the rest, or the best that the card supports.",
                 }),
             },
         }
@@ -1228,7 +1236,7 @@ class MAGI2Sampler:
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "steps": ("INT", {"default": 8, "min": 1, "max": 32, "tooltip": "Without a LoRA we suggest 16: fast movement keeps its shape better. 8 takes half the time. With the DMD2 LoRA use 8."}),
                 "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_logsnr", "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. Keep magi2_shifted and disconnect SIGMAS."}),
-                "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
+                "scheduler": (_schedulers(), {"default": "magi2_shifted", "tooltip": "magi2_shifted is the official schedule and the one our LoRAs are made for. The others come from ComfyUI and your extensions."}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",
                     "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache. These three are for the W4A8, Ternary and 2-bit models; EntroPack runs them as Exact. mHC Cache approximates middle layers on alternate steps. EntroPack only, Euler or UniPC2 BH2, one clip, Grow off, no LoRA. Quality may change.",

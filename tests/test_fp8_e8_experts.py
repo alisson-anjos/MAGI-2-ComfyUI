@@ -1,4 +1,4 @@
-"""Tests for SM120 FP8-E8 fused MoE experts and single-call Kitchen Attention GQA.
+"""Tests for SM120 FP8-E8 fused MoE experts.
 
 Verifies that non-SM120 GPUs (Turing/Ampere/Ada default/ROCm/CPU) are strictly
 guarded and never break, and verifies SM120 CUDA numerical parity when run on
@@ -149,3 +149,51 @@ def test_single_call_kitchen_gqa_parity():
     rel = ((got[:n].float() - ref[:n]).norm() / ref[:n].norm()).item()
     assert cos > 0.9995, f"Expected cos > 0.9995, got {cos}"
     assert rel < 0.03, f"Expected rel < 0.03, got {rel}"
+
+
+def test_scales_of_a_passing_slab_survive_the_next_one():
+    """A slab that does not stay in VRAM sits in a slot which the next slab overwrites: its scales need their own place."""
+    from types import SimpleNamespace
+
+    slot = torch.zeros(64, dtype=torch.float32)
+    decoded = []
+
+    def views(blob, _meta, _offset):
+        return {
+            "payload": blob[:8], "offsets": blob[8:16], "states": blob[16:24], "stream_meta": blob[24:32],
+            "freq_tables": blob[32:40], "scales": blob[40:44], "layout": blob[48:56],
+        }
+
+    def decode(buffers, **_kw):
+        decoded.append(buffers)
+        return torch.zeros(4, 8)
+
+    runner = object.__new__(fp8_e8_experts.FP8E8ExpertRunner)
+    runner._ones_cache, runner._lb_cache, runner._plans, runner._plan_bytes = {}, {}, {}, 0
+    runner._LatticeBuffers, runner._lr_cuda = SimpleNamespace, SimpleNamespace(decode=decode)
+    reader = SimpleNamespace(
+        _ep_meta_cache={k: ({}, 0, (4, 8), torch.bfloat16) for k in "ab"}, _ct_views_fn=views, _vram_cache={}, _decode_budget=1 << 20,
+    )
+    slot.fill_(1.0)
+    _, first = runner.decode_slab_fp8(reader, "a", slot)
+    slot.fill_(2.0)
+    _, second = runner.decode_slab_fp8(reader, "b", slot)
+    assert first.tolist() == [1.0] * 4 and second.tolist() == [2.0] * 4
+    slot.fill_(1.0)
+    runner.decode_slab_fp8(reader, "a", slot)
+    assert decoded[2].layout is decoded[0].layout  # the plan of the decoder hangs on it
+    assert decoded[2].payload.data_ptr() == slot.data_ptr() and not runner._lb_cache
+
+
+def test_auto_uses_fp8_only_for_a_layer_that_is_completely_in_vram():
+    from types import SimpleNamespace
+
+    from backend.entropack_ops import EntroPackSlabReader
+
+    keys = [f"block.layers.5.mlp.moe_mlp.{w}.ep_slab_{k:03d}" for w in ("W_gate_up", "W_down") for k in range(8, 24)]
+    reader = SimpleNamespace(chunk_experts=32, _vram_cache=dict.fromkeys(keys))
+    check = EntroPackSlabReader._all_in_vram
+    assert check(reader, 5, [1, 2], 256)
+    assert not check(reader, 5, [0, 1], 256) and not check(reader, 6, [1], 256)
+    del reader._vram_cache[keys[-1]]
+    assert check(reader, 5, [1], 256) and not check(reader, 5, [1, 2], 256)

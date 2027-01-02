@@ -164,7 +164,7 @@ class AttentionTests(unittest.TestCase):
             last_layer.reset(last)
             backend.reset(mode)
         self.assertEqual(used[0], "Spark")
-        self.assertIn(used[1], ("Kitchen Attention", "SageAttention", "Flash H8"))
+        self.assertIn(used[1], ("SageAttention", "Flash H8"))
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA required")
     def test_spark_matches_dense_when_it_keeps_almost_everything(self):

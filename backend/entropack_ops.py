@@ -450,7 +450,7 @@ class EntroPackSlabReader:
 
                 self._grouped_mm = _grouped_mm_triton
                 self._build_tile_table = _build_tile_table
-                if self.entropack_compute in ("INT8 (Fast)", "INT8 (Compact E8)"):
+                if self.entropack_compute in ("Auto", "INT8 (Fast)", "INT8 (Compact E8)"):
                     from . import int8_experts
 
                     if int8_experts.usable(self.device):
@@ -462,7 +462,7 @@ class EntroPackSlabReader:
                             "falling back to BF16 (Exact).",
                             flush=True,
                         )
-                elif self.entropack_compute == "FP8 (SM120 E8)":
+                if self.entropack_compute in ("Auto", "FP8 (SM120 E8)"):
                     from . import fp8_e8_experts
 
                     if fp8_e8_experts.usable(self.device):
@@ -470,14 +470,14 @@ class EntroPackSlabReader:
                         self._fp8_e8_runner = fp8_e8_experts.FP8E8ExpertRunner(
                             self.device, overlap_decode=self.enable_ping_pong
                         )
-                    else:
+                    elif self.entropack_compute != "Auto":
                         print(
                             "[MAGI2-EntroPack] FP8 (SM120 E8) requires NVIDIA Blackwell (sm_120+) with Triton; "
                             "falling back to BF16 (Exact).",
                             flush=True,
                         )
             except Exception as exc:
-                if self.entropack_compute in ("INT8 (Fast)", "INT8 (Compact E8)", "FP8 (SM120 E8)"):
+                if self.entropack_compute != "BF16 (Exact)":
                     print(
                         f"[MAGI2-EntroPack] {self.entropack_compute} unavailable ({exc}); falling back to BF16 (Exact).",
                         flush=True,
@@ -1130,6 +1130,14 @@ class EntroPackSlabReader:
         if keys:
             self.prefetch_slabs(keys)
 
+    def _all_in_vram(self, li: int, heads: list[int], num_experts: int) -> bool:
+        """Whether every slab of these heads in layer ``li`` stays on the card."""
+        per_head = num_experts // self.chunk_experts
+        return all(
+            f"block.layers.{li}.mlp.moe_mlp.{part}.ep_slab_{h * per_head + k:03d}" in self._vram_cache
+            for part in ("W_gate_up", "W_down") for h in heads for k in range(per_head)
+        )
+
     def run_layer_experts(
         self,
         li: int,
@@ -1165,6 +1173,8 @@ class EntroPackSlabReader:
             and profile is None
             and D % 128 == 0
             and d_expert % 128 == 0
+            # Auto: FP8 is the fastest for a layer in VRAM and the slowest for one that comes from RAM or the disk.
+            and (self.entropack_compute != "Auto" or self._all_in_vram(li, [head_start + h for h in active_heads], num_experts))
         ):
             try:
                 return fp8_runner.run_layer(
@@ -1184,7 +1194,7 @@ class EntroPackSlabReader:
                 self._use_fp8_e8 = False
                 print(
                     f"[MAGI2-EntroPack] FP8 (SM120 E8) unsupported on this checkpoint ({exc}); "
-                    "falling back to BF16 (Exact).",
+                    f"falling back to {'INT8 (Fast)' if self._use_int8 else 'BF16 (Exact)'}.",
                     flush=True,
                 )
         in_place_out = out_buf is not None
@@ -1540,7 +1550,9 @@ class EntroPackMagi2Wrapper:
             entropack_compute=entropack_compute,
         )
         compute_str = "INT8 (Fast)" if getattr(self.reader, "_use_int8", False) else "BF16 (Exact)"
-        if getattr(self.reader, "_use_fp8_e8", False):
+        if entropack_compute == "Auto":
+            compute_str = f"Auto ({'FP8 for layers in VRAM, ' if getattr(self.reader, '_use_fp8_e8', False) else ''}{compute_str})"
+        elif getattr(self.reader, "_use_fp8_e8", False):
             compute_str = "FP8 (SM120 E8)"
         elif getattr(self.reader, "_compact_kernel", None) is not None:
             compute_str = "INT8 (Compact E8)"

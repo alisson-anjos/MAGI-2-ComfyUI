@@ -29,12 +29,13 @@ Safety for non-SM120 users:
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 from typing import Any
 
 import torch
 from torch import Tensor
 
-from . import rocm_guard
+from . import card_memory, rocm_guard
 
 try:
     import triton
@@ -264,9 +265,14 @@ class FP8E8ExpertRunner:
         self._LatticeBuffers = LatticeBuffers
         self._ones_cache: dict[tuple[tuple[int, ...], torch.dtype], Tensor] = {}
         self._lb_cache: dict[str, tuple[int, Any, Tensor, tuple[int, int]]] = {}
+        # Slabs that only pass through: their small tables stay on the card with the decoder's plan, so that the next
+        # step does not have to read them back and wait. Only the plan and the tables, a few kB for each slab.
+        self._plans: dict[str, tuple[Tensor, Tensor, Tensor]] = {}
+        self._plan_bytes = 0
         self._overlap_decode = bool(overlap_decode)
         self._decode_stream = torch.cuda.Stream(device=device) if self._overlap_decode else None
         self._dec_done = [torch.cuda.Event(enable_timing=False), torch.cuda.Event(enable_timing=False)]
+        self._run_done = [torch.cuda.Event(enable_timing=False), torch.cuda.Event(enable_timing=False)]
         self._scratch: dict[str, Any] = {
             "tok_start": torch.empty(64, dtype=torch.int32, device=device),
             "tile_start": torch.empty(64, dtype=torch.int32, device=device),
@@ -281,6 +287,8 @@ class FP8E8ExpertRunner:
     def clear_cache(self) -> None:
         self._lb_cache.clear()
         self._ones_cache.clear()
+        self._plans.clear()
+        self._plan_bytes = 0
         for k in ("x_fp8", "s_act", "hid_fp8", "head_accum"):
             self._scratch[k] = None
 
@@ -305,6 +313,7 @@ class FP8E8ExpertRunner:
         hit = self._lb_cache.get(key)
         if hit is not None and hit[0] == ptr:
             _, lb, s_row, shape = hit
+            keep = False
         else:
             parsed = reader._ep_meta_cache.get(key)
             if parsed is not None and reader._ct_views_fn is not None:
@@ -320,20 +329,37 @@ class FP8E8ExpertRunner:
             if ones is None:
                 ones = torch.ones_like(s_row)
                 self._ones_cache[s_key] = ones
+            in_vram = key in reader._vram_cache and int(reader._vram_cache[key].data_ptr()) == ptr
+            keep = not in_vram and key not in self._plans
+            if in_vram:
+                tables = (b["stream_meta"], b["freq_tables"], b["layout"])
+            else:
+                tables = self._plans.get(key) or tuple(b[k].clone() for k in ("stream_meta", "freq_tables", "layout"))
             lb = self._LatticeBuffers(
                 payload=b["payload"],
                 offsets=b["offsets"],
                 states=b["states"],
-                stream_meta=b["stream_meta"],
-                freq_tables=b["freq_tables"],
+                stream_meta=tables[0],
+                freq_tables=tables[1],
                 scales=ones,
-                layout=b["layout"],
+                layout=tables[2],
             )
-            if key in reader._vram_cache and int(reader._vram_cache[key].data_ptr()) == ptr:
+            if in_vram:
                 self._lb_cache[key] = (ptr, lb, s_row, shape)
+            else:
+                # The scales are a view of the slot this slab arrived in. The next slab for that slot is copied over it
+                # while the card may still calculate with these scales, so they need their own place.
+                s_row = s_row.clone()
         q_fp8 = self._lr_cuda.decode(
             lb, shape=shape, dtype=torch.float8_e4m3fn, threads_per_block=None, l2_prefetch=True
         )
+        if keep:
+            from .entropack_ops import _plan_bytes
+
+            size = _plan_bytes(SimpleNamespace(buffers={"layout": tables[2]})) + sum(t.nbytes for t in tables)
+            if self._plan_bytes + size <= reader._decode_budget:
+                self._plans[key] = tables
+                self._plan_bytes += size
         return q_fp8, s_row
 
     def run_chunk(
@@ -456,14 +482,21 @@ class FP8E8ExpertRunner:
         def _stage_and_decode(ji: int, stream: torch.cuda.Stream) -> None:
             gk, dk = active_jobs[ji][0], active_jobs[ji][1]
             slot = ji & 1
-            g_v, g_blob = reader._stage_slab_h2d(gk, ("gu", slot), stream=stream)
-            d_v, d_blob = reader._stage_slab_h2d(dk, ("dn", slot), stream=stream)
+            # Copy on the reader's own stream, so that a slab arrives while the one before it is being decoded. The slot is
+            # free as soon as the slab that was in it is decoded.
+            copier = reader._copy_stream or stream
+            if copier is not stream:
+                copier.wait_event(self._dec_done[slot])
+            g_v, g_blob = reader._stage_slab_h2d(gk, ("gu", slot), stream=copier)
+            d_v, d_blob = reader._stage_slab_h2d(dk, ("dn", slot), stream=copier)
+            if copier is not stream:
+                stream.wait_event(copier.record_event())
             with torch.cuda.stream(stream):
                 if not g_v and reader.vram_cache_bytes > 0:
                     g_blob = reader._maybe_cache_vram_slab(gk, g_blob)
                 if not d_v and reader.vram_cache_bytes > 0:
                     d_blob = reader._maybe_cache_vram_slab(dk, d_blob)
-                if (not g_v) or (not d_v) or (gk not in self._lb_cache) or (dk not in self._lb_cache):
+                if any(k not in self._lb_cache and k not in self._plans for k in (gk, dk)):
                     stream.synchronize()
                 w_gu_fp8, s_gu = self.decode_slab_fp8(reader, gk, g_blob)
                 w_dn_fp8, s_dn = self.decode_slab_fp8(reader, dk, d_blob)
@@ -508,6 +541,14 @@ class FP8E8ExpertRunner:
                     s_dn.record_stream(compute_stream)
                     if ji + 1 < len(active_jobs):
                         assert self._decode_stream is not None
+                        if ji > 0:
+                            # PyTorch reuses the memory of a slab (100 MB) only after the card is done with it. Without
+                            # this wait we ask for new memory for every slab, far ahead of the card, until it is full.
+                            self._run_done[1 - slot].synchronize()
+                        if ji % 8 == 0 and card_memory.over_limit(self.device, 0.5):
+                            # Only what is in use now stays. Everything before this slab is finished first.
+                            torch.cuda.synchronize(self.device)
+                            torch.cuda.empty_cache()
                         _stage_and_decode(ji + 1, self._decode_stream)
                 else:
                     g_v, g_blob = reader._stage_slab_h2d(gu_key, "gu")
@@ -563,6 +604,8 @@ class FP8E8ExpertRunner:
                     written_heads.add(h)
 
                 del w_gu_fp8, s_gu, w_dn_fp8, s_dn
+                if use_ov:
+                    self._run_done[ji & 1].record(compute_stream)
             except BaseException:
                 if use_ov and self._decode_stream is not None:
                     try:

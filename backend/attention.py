@@ -26,14 +26,6 @@ head_need = ContextVar("magi2_head_need", default=None)
 
 def exact_mode() -> str:
     """The fastest kernel that is (nearly) exact here."""
-    if find_spec("comfy_kitchen") is not None:
-        try:
-            import comfy_kitchen as ck
-
-            if callable(getattr(ck, "int8_attention_is_available", None)) and ck.int8_attention_is_available():
-                return "Kitchen Attention"
-        except Exception:
-            pass
     return "SageAttention" if find_spec("sageattention") else "Flash H8"
 
 
@@ -213,14 +205,6 @@ def grouped(q, k, v, sinks, valid, mode, tau=-4.0, rows=None):
     rows = valid if rows is None else rows
     out = q if over_queries.get() else torch.empty_like(q)
     out[rows:].zero_()
-    if mode == "Kitchen Attention" and rows == valid and repeat == 8:
-        # Single-call native GQA: passes all query heads against KV heads in one kernel launch
-        # (~7% faster than the 8-head loop with identical INT8 accuracy).
-        q_hnd = q[:valid].transpose(0, 1).unsqueeze(0).contiguous()
-        k_hnd = torch.nn.functional.pad(k[:valid].transpose(0, 1), (0, 0, 0, 1)).unsqueeze(0).contiguous()
-        v_hnd = torch.nn.functional.pad(v[:valid].transpose(0, 1), (0, 0, 0, 1)).unsqueeze(0).contiguous()
-        out[:valid].copy_(ck.int8_attention(q_hnd, k_hnd, v_hnd)[0].transpose(0, 1))
-        return out
     if mode == "Similar" and head_need.get() is not None and rows == valid:
         from .gate_budget import share_out
         from .similar_attention import attention as similar
