@@ -56,12 +56,4 @@ Both pruned models produced 65 frames and 229,320 stereo audio samples at 44.1 k
 
 ## Artifacts
 
-The full checkpoints and reports were created on VastAI instance `69453008`:
-
-- 3.4 bpw: `/workspace/models/entropack_3.4b_purge_25_sharded`
-- 8 bpw: `/workspace/models/entropack_8b_purge_25_sharded`
-- Stage 1 reports: `/workspace/results/purge_report_34.json` and `/workspace/results/purge_report_8b.json`
-- Pack reports: `/workspace/results/purge_pack_report_34.json` and `/workspace/results/purge_pack_report_8b.json`
-- Matched generation metrics and decoded WAVs: `/workspace/results/compare_34` and `/workspace/results/compare_8b`
-
-The small reports, metrics, WAVs, and exported MP4s (baseline and pruned for each tier) are in `D:\Downloads\magi2_purge_results\3.4` and `D:\Downloads\magi2_purge_results\8bpw`. The full checkpoints remain on the stopped VastAI instance because they exceed the available free space on the local D: drive. Stopped VastAI instances preserve data, while storage billing continues; see [VastAI instance management](https://docs.vast.ai/guides/instances/manage-instances) and [billing FAQ](https://docs.vast.ai/guides/reference/faq/billing).
+Per-tier Stage 1 reports, packing reports, matched-generation metrics, WAVs, and baseline/pruned MP4s were produced for this experiment. Storage locations are intentionally omitted from this public document.
