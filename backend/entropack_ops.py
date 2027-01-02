@@ -1540,7 +1540,9 @@ class EntroPackMagi2Wrapper:
             entropack_compute=entropack_compute,
         )
         compute_str = "INT8 (Fast)" if getattr(self.reader, "_use_int8", False) else "BF16 (Exact)"
-        if getattr(self.reader, "_compact_kernel", None) is not None:
+        if getattr(self.reader, "_use_fp8_e8", False):
+            compute_str = "FP8 (SM120 E8)"
+        elif getattr(self.reader, "_compact_kernel", None) is not None:
             compute_str = "INT8 (Compact E8)"
         print(
             f"[MAGI2-EntroPack] Auto-plan ({self.hw.device_name}, sm_{self.hw.compute_capability[0]}{self.hw.compute_capability[1]}): "
